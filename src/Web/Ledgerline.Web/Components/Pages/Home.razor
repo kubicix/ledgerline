@@ -1,0 +1,28 @@
+﻿@page "/"
+
+<PageTitle>Ledgerline</PageTitle>
+
+<h1>Ledgerline</h1>
+
+<AuthorizeView>
+    <Authorized>
+        <p>Signed in as <strong data-testid="user-name">@context.User.Identity?.Name</strong>.</p>
+        <p>
+            Roles:
+            @foreach (var role in RolesOf(context.User))
+            {
+                <span class="role" data-testid="user-role">@role</span>
+            }
+        </p>
+    </Authorized>
+    <NotAuthorized>
+        <p>A demo client for the Ledgerline payment API.</p>
+        <a href="@AuthenticationEndpoints.LoginPath" data-enhance-nav="false">Log in</a>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    // Each identity names its own role claim type: "roles" for Keycloak sign-ins.
+    private static IEnumerable<string> RolesOf(ClaimsPrincipal user) =>
+        user.Identities.SelectMany(identity => identity.FindAll(identity.RoleClaimType)).Select(claim => claim.Value).Order(StringComparer.Ordinal);
+}

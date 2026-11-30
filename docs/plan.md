@@ -958,7 +958,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T01: Blazor project with OIDC login
 
-- [ ] Done
+- [x] Done
 
 **Spec:** ADR 0004 (client `ledgerline-web`); `gateway.md` (CORS not needed for server-side calls). **Depends:** M2 complete (M5 optional).
 **Files:** Create `src/Web/Ledgerline.Web/` with `dotnet new blazor --interactivity Server --empty` (check the template options of the installed SDK), `Program.cs` (cookie plus OpenID Connect against Keycloak, authorization code with PKCE, save tokens, map realm roles), `Components/Layout/*`, `Components/Pages/{Home.razor,Login.razor}`; add `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.15. Add to the solution and to `Deployables`. `tests/Ledgerline.Web.Tests/` with bUnit (verify bUnit version, license, and .NET 10 support on nuget.org; add to ADR 0000).

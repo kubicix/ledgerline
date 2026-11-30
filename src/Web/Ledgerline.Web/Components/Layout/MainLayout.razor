@@ -1,0 +1,27 @@
+﻿@inherits LayoutComponentBase
+
+<header class="top-bar">
+    <a href="">Ledgerline</a>
+    <AuthorizeView>
+        <Authorized>
+            <span>@context.User.Identity?.Name</span>
+            <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
+                <AntiforgeryToken />
+                <button type="submit">Log out</button>
+            </form>
+        </Authorized>
+        <NotAuthorized>
+            <a href="@AuthenticationEndpoints.LoginPath" data-enhance-nav="false">Log in</a>
+        </NotAuthorized>
+    </AuthorizeView>
+</header>
+
+<main>
+    @Body
+</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
