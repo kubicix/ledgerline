@@ -1017,7 +1017,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T07 (optional, separate): Angular admin panel
 
-- [ ] Done or explicitly skipped
+- [x] Explicitly skipped (owner decision, 2026-11-28; see docs/m6-decisions.md)
 
 Only if the owner decides to target postings that ask for Angular. This task is a
 separate small project and does not block the definition of done.
@@ -1030,10 +1030,10 @@ separate small project and does not block the definition of done.
 
 ## Milestone 6 checklist
 
-- [ ] Blazor UI covers wallets, top-up, transfer, merchant payment, capture, void, refund, timeline (M6-T01 to M6-T04).
-- [ ] Admin pages cover risk rules, freeze, trial balance, reconciliation (M6-T05).
-- [ ] UI starts with the Compose `ui` profile (M6-T06). **DoD: one command**
-- [ ] Angular admin done or recorded as skipped (M6-T07).
+- [x] Blazor UI covers wallets, top-up, transfer, merchant payment, capture, void, refund, timeline (M6-T01 to M6-T04).
+- [x] Admin pages cover risk rules, freeze, trial balance, reconciliation (M6-T05).
+- [x] UI starts with the Compose `ui` profile (M6-T06). **DoD: one command**
+- [x] Angular admin recorded as skipped (M6-T07).
 
 ---
 
