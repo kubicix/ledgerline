@@ -638,8 +638,8 @@ public sealed class RunTests(InfrastructureFixture infrastructure)
         trigger.TimeZone.Id.ShouldBe(TimeZoneInfo.Utc.Id);
         trigger.MisfireInstruction.ShouldBe(CronTriggerMisfireInstruction.FireAndProceed);
         trigger.JobKey.ShouldBe(DailyReconciliationJob.Key);
-        trigger.GetFireTimeAfter(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero))
-            .ShouldBe(new DateTimeOffset(2026, 11, 29, 0, 30, 0, TimeSpan.Zero));
+        trigger.GetFireTimeAfter(new DateTimeOffset(2099, 6, 15, 12, 0, 0, TimeSpan.Zero))
+            .ShouldBe(new DateTimeOffset(2099, 6, 16, 0, 30, 0, TimeSpan.Zero));
         var job = (await scheduler.GetJobDetail(DailyReconciliationJob.Key, Ct)).ShouldNotBeNull();
         // RequestsRecovery: a firing whose node dies mid-run is re-executed by the cluster (the date it reconciles is
         // pinned by DailyReconciliationJobTests).
