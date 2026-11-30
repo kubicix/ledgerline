@@ -21,16 +21,18 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 
 {{/*
 The services in effect, as YAML for fromYaml. An entry with phase2: true is included only when phase2.enabled; when
-phase2.enabled, an entry's phase2Env is merged over its env (phase2Env wins). Neither key reaches the result, so with
-phase2.enabled=false every service renders exactly as without them.
+phase2.enabled, an entry's phase2Env is merged over its env (phase2Env wins). An entry with ui: true is included only
+when ui.enabled. None of these keys reaches the result, so with phase2.enabled=false and ui.enabled=false every service
+renders exactly as without them.
 Usage: {{- range $name, $svc := include "ledgerline.services" . | fromYaml }}
 */}}
 {{- define "ledgerline.services" -}}
 {{- $on := .Values.phase2.enabled }}
+{{- $uiOn := .Values.ui.enabled }}
 {{- $services := dict }}
 {{- range $name, $svc := .Values.services }}
-{{- if or (not $svc.phase2) $on }}
-{{- $effective := omit $svc "phase2" "phase2Env" }}
+{{- if and (or (not $svc.phase2) $on) (or (not $svc.ui) $uiOn) }}
+{{- $effective := omit $svc "phase2" "phase2Env" "ui" }}
 {{- if and $on $svc.phase2Env }}
 {{- $_ := set $effective "env" (merge (deepCopy $svc.phase2Env) (deepCopy ($svc.env | default dict))) }}
 {{- end }}

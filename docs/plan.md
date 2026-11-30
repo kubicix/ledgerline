@@ -1008,7 +1008,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T06: UI deployment and README
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T05.
 **Files:** `src/Web/Ledgerline.Web/Dockerfile`; `compose.yaml` (profile `ui`, host port 5100, matches the realm redirect URI); Helm `values.yaml` (service `web`, NodePort); `README.md` ("Demo UI" section with two screenshots in `docs/results/img/`, and a 60-second demo script: log in as `alice`, top up, pay `shop`, log in as `shop`, capture, refund).

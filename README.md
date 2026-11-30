@@ -13,6 +13,11 @@ communicate through RabbitMQ with a transactional outbox and inbox.
 > compliant, and is not banking experience. At this size I would build it as a
 > modular monolith; see [When would I build this as a monolith?](docs/when-monolith.md)
 
+**Contents:** [Status](#status) · [Quick start](#quick-start) · [Architecture](#architecture) ·
+[Decisions](#decisions) · [Failure scenarios](#failure-scenarios) · [Measurements](#measurements) ·
+[Run on Kubernetes](#run-on-kubernetes) · [Phase 2](#phase-2-event-stream-read-model-reconciliation) ·
+[Demo UI](#demo-ui) · [Security scans in CI](#security-scans-in-ci) · [Repository layout](#repository-layout)
+
 ## Status
 
 | Milestone | Scope | State |
@@ -23,13 +28,13 @@ communicate through RabbitMQ with a transactional outbox and inbox.
 | M3 | Failure-scenario tests, k6, OpenTelemetry dashboards, CI security scans | Implemented, reviewed and merged to `main` ([integration record](https://github.com/kubicix/ledgerline/pull/3)) |
 | M4 | Kubernetes with Helm and health checks | Implemented and reviewed; the cluster deploy, smoke flow and pod-deletion and rolling-restart resilience checks were verified on a local kind cluster |
 | M5 | Kafka event stream, MongoDB read model, reconciliation job | Implemented; Phase 2 runs on Compose (profile `phase2` with `compose.phase2.yaml`) and on kind (`phase2.enabled`), verified locally by its system tests and a fresh kind install |
-| M6 | Blazor UI | Not started |
+| M6 | Blazor UI | Implemented: a thin Blazor demo UI on Compose (profile `ui`) and kind (`ui.enabled`), see [Demo UI](#demo-ui). The Angular admin panel was skipped by the owner's decision |
 
 Accounts, Payments, Risk, Notifications, BankSimulator and Gateway run together.
 Redis supports idempotency and Risk velocity windows; Keycloak issues JWTs.
 Reporting and Reconciliation run with Phase 2 switched on (see
-[Phase 2](#phase-2-event-stream-read-model-reconciliation)); the UI belongs to a later
-milestone. See [progress and agent handoff](docs/progress.md).
+[Phase 2](#phase-2-event-stream-read-model-reconciliation)); the demo UI runs with Compose
+profile `ui` (see [Demo UI](#demo-ui)). See [progress and agent handoff](docs/progress.md).
 
 ## Quick start
 
@@ -79,6 +84,7 @@ reuse stable idempotency keys so retained demo data can be checked repeatedly.
 | RabbitMQ management | http://localhost:15672 | `ledgerline` / `ledgerline_dev` |
 | Grafana | http://localhost:3000 | anonymous |
 | Mailpit | http://localhost:8025 | none |
+| Demo UI (profile `ui`) | http://localhost:5100 | the realm users above, see [Demo UI](#demo-ui) |
 
 Build and test from source:
 
@@ -91,6 +97,8 @@ dotnet test --solution Ledgerline.slnx --max-parallel-test-modules 1
 
 ```mermaid
 flowchart LR
+    Browser -->|session cookie| WebUI[Web UI, Blazor]
+    WebUI -->|JWT| Gateway
     Client -->|JWT| Gateway
     Keycloak -->|signing keys| Gateway
     Gateway --> Accounts
@@ -136,6 +144,8 @@ Short version:
   goes through a transactional outbox; every consumer deduplicates through an inbox.
 - **Gateway** (YARP) validates Keycloak tokens, enforces route policies and rate
   limits, and forwards correlation and idempotency headers. APIs validate tokens again.
+- **Web UI** (Blazor, optional) is a demo client: it logs users in with Keycloak and calls only
+  the gateway, with the user's token. It holds no business rules ([Demo UI](#demo-ui)).
 
 Full design: [docs/design.md](docs/design.md). Per-service specs: [docs/specs](docs/specs).
 Payment flows: [docs/specs/payments.md](docs/specs/payments.md).
@@ -242,7 +252,8 @@ spans are filtered out:
 
 The same system runs on a local [kind](https://kind.sigs.k8s.io/) cluster, packaged as one umbrella Helm chart
 (`deploy/helm/ledgerline`). You need Docker, kind, Helm 4 and kubectl (install steps in
-[docs/kubernetes.md](docs/kubernetes.md)). Stop the Compose stack first: both use host ports 8080, 8081, 3000 and 8025.
+[docs/kubernetes.md](docs/kubernetes.md)). Stop the Compose stack first: both use host ports 8080, 8081, 3000 and 8025
+(and 5100 for the demo UI).
 
 ```bash
 ./scripts/kind-up.sh                       # create the cluster "ledgerline"
@@ -255,6 +266,10 @@ resilience proof is `./scripts/kind-resilience.sh`: it deletes Payments and Acco
 restart of Payments during a k6 workload, and it passes only when no payment is stuck and the trial balance is zero.
 The `kind` job in [ci.yml](.github/workflows/ci.yml) runs the deploy, the smoke flow and the resilience proof on every
 push to `main`.
+
+The demo UI is off by default on kind as well. `./scripts/kind-deploy.sh --set ui.enabled=true` also builds and loads
+its image and deploys it as a NodePort that the cluster maps to http://localhost:5100. A cluster created before that
+mapping existed must be created again (`./scripts/kind-down.sh && ./scripts/kind-up.sh`).
 
 Every service has the same three probes, rendered from one template:
 
@@ -344,7 +359,95 @@ as reconciled and mails the mismatch.
 
 ## Demo UI
 
-_Placeholder: filled in M6-T06._
+A thin Blazor web app (`src/Web/Ledgerline.Web`, interactive Server rendering) lets a reviewer click through the flows
+instead of calling the API with curl. It is a demo client with no business rules: validation, money rules, roles and
+idempotency stay in the services, and the UI shows what the API answers. Hiding the admin menu from non-admins is
+cosmetic; the gateway and the services enforce the roles.
+
+Start it next to the system with Compose profile `ui`, then open http://localhost:5100:
+
+```bash
+docker compose --profile app --profile ui up --build -d --wait
+docker compose --profile app --profile ui down   # stop it later; without --profile ui the UI keeps running
+```
+
+The realm seeds four demo users: `alice` and `bob` (customers), `shop` (merchant) and `admin` (admin). Their
+development passwords are in `deploy/compose/keycloak/ledgerline-realm.json`.
+
+### Login and token flow
+
+Login is OpenID Connect against Keycloak ([ADR 0004](docs/adr/0004-identity-provider.md)): the public client
+`ledgerline-web`, authorization code with PKCE, no client secret. The browser keeps only an encrypted, HttpOnly session
+cookie, so page scripts never see a token. The Blazor server keeps the tokens in a server-side store, refreshes them,
+and calls the gateway with the user's bearer token. It never calls a service directly.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant W as Blazor server
+    participant K as Keycloak
+    participant G as Gateway
+    B->>W: open a page, no session yet
+    W->>K: authorization request with a PKCE challenge
+    W-->>B: redirect to the Keycloak login page
+    B->>K: user name and password
+    K-->>B: authorization code, posted back to localhost:5100
+    B->>W: authorization code
+    W->>K: code and PKCE verifier for tokens
+    W->>W: keep the tokens in the token store
+    W-->>B: page and session cookie
+    B->>W: user action over the Blazor circuit
+    W->>G: API call with Bearer token and Idempotency-Key
+    G-->>W: API answer, shown as it is
+```
+
+The browser reaches Keycloak at `localhost:8081`, which is also the issuer in every token. Inside Compose and kind the
+server reads the discovery document, the signing keys and the tokens through the internal address `keycloak:8081`
+(`Auth__MetadataAddress`), the same split the services use. Every user action gets a fresh `Idempotency-Key`, and a
+retry of that action reuses it.
+
+### Pages by role
+
+| Page | Path | Role | What it does |
+|---|---|---|---|
+| Wallets | `/wallets` | any signed-in user | Lists your wallets and opens a customer or merchant wallet |
+| Top up | `/topup` | customer | Tops up a wallet from a test card (`tok_ok` is approved) |
+| Transfer | `/transfer` | customer | Moves money between two wallets |
+| Pay | `/pay` | customer | Pays a merchant wallet; a payment link fills in the merchant |
+| Payment | `/payments/{id}` | any signed-in user; Payments decides who may see a payment | Status, amounts, refunds and the saga timeline |
+| Statement | `/statement` | any signed-in user | Ledger lines of one of your wallets |
+| Notifications | `/notifications` | any signed-in user | Your own notifications |
+| Merchant payments | `/merchant/payments` | merchant | Payment links; capture in full or in part, void and refund |
+| Risk rules | `/admin/risk-rules` | admin | Lists and edits the risk rules |
+| Accounts | `/admin/accounts` | admin | Looks up any account, freezes and unfreezes it, shows the trial balance |
+| Reconciliation | `/admin/reconciliation` | admin | Starts a run and lists runs and mismatches; needs [Phase 2](#phase-2-event-stream-read-model-reconciliation), otherwise the gateway answers `503` |
+
+### 60-second demo script
+
+Log in as `alice`, top up, pay `shop`, log in as `shop`, capture, refund. The merchant wallet has to exist before
+`alice` can pay it, so `shop` opens it first:
+
+1. Open http://localhost:5100 and log in as `shop`. On **Wallets**, open a **Merchant wallet** in TRY. Open
+   **Merchant payments** and copy the payment link. Log out.
+2. Open the payment link and log in as `alice`. On **Wallets**, open a **Customer wallet** in TRY if she has none.
+3. On **Top up**, top up 100.00 with the test card `tok_ok` and wait for `Completed`.
+4. Open the payment link again. The merchant wallet is filled in; pay 40.00 and wait for `Authorized`. Log out.
+5. Log in as `shop`. On **Merchant payments**, press **Capture full** on the new payment, then refund 10.00 of it.
+6. Open the payment from its id to see its saga timeline step by step, and the refund below it.
+
+![Wallets page of a customer with a balance](docs/results/img/ui-wallets.png)
+
+![Merchant payments page with a payment link and capture and refund actions](docs/results/img/ui-merchant-payments.png)
+
+![Payment detail page with the saga timeline](docs/results/img/ui-payment-timeline.png)
+
+![Admin risk rules page](docs/results/img/ui-admin-risk-rules.png)
+
+On kind the UI is off by default; `./scripts/kind-deploy.sh --set ui.enabled=true` builds, loads and deploys it on
+the same port 5100 ([docs/kubernetes.md](docs/kubernetes.md)). Limits of this demo setup: it runs one replica, because
+the session tokens live in the memory of that one process; it serves plain HTTP on localhost; and its data protection
+keys live inside the container, so a new container (a rebuild or a replaced pod) ends every session and users log in
+again.
 
 ## Security scans in CI
 
@@ -357,7 +460,7 @@ The `security` and `images` jobs in [ci.yml](.github/workflows/ci.yml) and the
 | Vulnerable NuGet packages (`dotnet list package --vulnerable --include-transitive`) | Direct and transitive packages of the whole solution; any hit fails the job | Push to `main`, pull requests, nightly |
 | Secret scan (gitleaks, [.gitleaks.toml](.gitleaks.toml)) | Committed secrets: the pull request's commits on pull requests, the pushed commits on push, the full git history on the nightly run | Push to `main`, pull requests, nightly |
 | Static analysis (CodeQL, C#) | Code-level vulnerabilities in the source, using a manual build | Push to `main`, pull requests |
-| Image scan (Trivy) | Fixed HIGH and CRITICAL vulnerabilities in the eight service images | Push to `main` |
+| Image scan (Trivy) | Fixed HIGH and CRITICAL vulnerabilities in the eight service images and the web UI image | Push to `main` |
 
 On a private repository, dependency review and the CodeQL result upload need GitHub
 Advanced Security. The scans are meant to run unchanged once the repository is public.
@@ -376,12 +479,14 @@ _Placeholder: filled as milestones complete. Known items so far:_
 - A hardened identity provider setup instead of Keycloak dev mode (ADR 0004).
 - An external secret store.
 - Distributed rate limiting at the gateway.
+- For the UI: HTTPS, a shared data protection key store and a shared session token store, so it
+  survives restarts and can run more than one replica.
 
 ## Repository layout
 
 ```
 docs/         design, specs, ADRs, testing, plan
-src/          BuildingBlocks, Contracts, Services, Gateway
+src/          BuildingBlocks, Contracts, Services, Gateway, Web (Blazor demo UI, M6)
 tests/        unit, integration, architecture, system tests; k6 scripts (M3)
 deploy/       Compose support files; Helm chart (M4)
 ```

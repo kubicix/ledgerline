@@ -482,7 +482,8 @@ if f="$(find_doc "$WORK/default" Service mailpit)"; then
 fi
 
 # Exposure: among the infrastructure exactly Keycloak (30081), Grafana in otel-lgtm (30300) and Mailpit (30025) are
-# NodePort. Together with the gateway (30080) they are the four mappings of deploy/kind/cluster.yaml.
+# NodePort. Together with the gateway (30080) they are four of the five mappings of deploy/kind/cluster.yaml; the fifth,
+# 30510, belongs to the demo UI, which renders only with ui.enabled (checked at the end).
 for n in $INFRA; do
   f="$(find_doc "$WORK/default" Service "$n")" || continue
   case "$n" in
@@ -500,9 +501,12 @@ for n in $INFRA; do
   fi
 done
 RENDERED_NODEPORTS="$(grep -h 'nodePort:' "$WORK"/default/doc*.yaml | sed 's/.*nodePort: *//' | sort -n | tr '\n' ' ')"
-KIND_NODEPORTS="$(sed -n 's/^ *- containerPort: *//p' "$REPO/deploy/kind/cluster.yaml" | sort -n | tr '\n' ' ')"
-[ "$RENDERED_NODEPORTS" = "$KIND_NODEPORTS" ] \
-  || fail "nodePorts in the chart ($RENDERED_NODEPORTS) must equal the containerPorts of deploy/kind/cluster.yaml ($KIND_NODEPORTS)"
+UI_NODEPORT=30510
+KIND_NODEPORTS="$(sed -n 's/^ *- containerPort: *//p' "$REPO/deploy/kind/cluster.yaml" | tr -d '\r' | sort -n | tr '\n' ' ')"
+KIND_DEFAULT_NODEPORTS="$(tr ' ' '\n' <<<"$KIND_NODEPORTS" | grep -vx "$UI_NODEPORT" | grep -v '^$' | tr '\n' ' ')"
+grep -qw "$UI_NODEPORT" <<<"$KIND_NODEPORTS" || fail "deploy/kind/cluster.yaml must map containerPort $UI_NODEPORT (demo UI)"
+[ "$RENDERED_NODEPORTS" = "$KIND_DEFAULT_NODEPORTS" ] \
+  || fail "nodePorts in the chart ($RENDERED_NODEPORTS) must equal the containerPorts of deploy/kind/cluster.yaml without the UI's $UI_NODEPORT ($KIND_DEFAULT_NODEPORTS)"
 
 # The wait image of the migration Jobs and the PostgreSQL server image are one value, infra.postgres.image.
 if helm_render "$WORK/pgimage.yaml" --set infra.postgres.image=postgres:99.9-alpine; then
@@ -640,7 +644,7 @@ if helm_render "$WORK/p2.yaml" --set phase2.enabled=true; then
     if grep -Eq 'Password=|amqp://|ApiKey' "$WORK/p2/cfg-$svc.yaml"; then fail "phase2: $svc ConfigMap carries a secret value"; fi
   done
   P2_NODEPORTS="$(grep -h 'nodePort:' "$WORK"/p2/doc*.yaml | sed 's/.*nodePort: *//' | sort -n | tr '\n' ' ')"
-  [ "$P2_NODEPORTS" = "$KIND_NODEPORTS" ] || fail "phase2: nodePorts ($P2_NODEPORTS) must stay those of deploy/kind/cluster.yaml ($KIND_NODEPORTS)"
+  [ "$P2_NODEPORTS" = "$KIND_DEFAULT_NODEPORTS" ] || fail "phase2: nodePorts ($P2_NODEPORTS) must stay those of the default render ($KIND_DEFAULT_NODEPORTS)"
 
   # Settings, as in compose.yaml and compose.phase2.yaml.
   for svc in accounts payments; do
@@ -780,6 +784,98 @@ if helm_render "$WORK/p2infra.yaml" --set phase2.enabled=true --set infraOnly=tr
 else
   cat "$WORK/p2infra.yaml.err" >&2
   fail "helm template --set phase2.enabled=true --set infraOnly=true failed"
+fi
+
+# ---- Demo UI (M6-T06): ui.enabled -----------------------------------------------------------------------------------
+UI_DOCS="Deployment web|Service web|ConfigMap web-config"
+
+# Off (the default render above): nothing of the UI renders, in either pass.
+grep -Eq '^[A-Za-z]+ web(-[a-z]+)?$' "$WORK/default.list" && fail "ui off: objects of web must not render"
+grep -Eq '^[A-Za-z]+ web(-[a-z]+)?$' "$WORK/infra.list" && fail "ui off, infraOnly: objects of web must not render"
+grep -q 'ledgerline-web:local' "$WORK/default.yaml" && fail "ui off: the image ledgerline-web:local must not appear"
+
+# Concatenates the documents of a split render in their original order, leaving out the three UI documents.
+without_ui() { # without_ui <dir> <outfile>
+  local i f
+  : >"$2"
+  for i in $(ls "$1" | sed -n 's/^doc\([0-9]*\)\.yaml$/\1/p' | sort -n); do
+    f="$1/doc$i.yaml"
+    grep -Eqx "$UI_DOCS" <<<"$(doc_kind "$f") $(doc_name "$f")" && continue
+    cat "$f" >>"$2"
+  done
+}
+
+if helm_render "$WORK/ui.yaml" --set ui.enabled=true; then
+  split_docs "$WORK/ui.yaml" "$WORK/ui"
+  list_docs "$WORK/ui" >"$WORK/ui.list"
+
+  # On: exactly the Deployment, Service and ConfigMap of web are added, and every other document is byte-for-byte the
+  # default render.
+  for d in "Deployment web" "Service web" "ConfigMap web-config"; do
+    grep -qx "$d" "$WORK/ui.list" || fail "ui: $d is not rendered"
+  done
+  [ "$(wc -l <"$WORK/ui.list")" -eq "$(($(wc -l <"$WORK/default.list") + 3))" ] \
+    || fail "ui: expected exactly 3 documents more than the default render"
+  grep -Eqx 'Secret web-secrets|Job web-migrate|PodDisruptionBudget web' "$WORK/ui.list" \
+    && fail "ui: web must have no Secret, no migration Job and no PodDisruptionBudget"
+  without_ui "$WORK/default" "$WORK/default.rest"
+  without_ui "$WORK/ui" "$WORK/ui.rest"
+  cmp -s "$WORK/default.rest" "$WORK/ui.rest" || fail "ui: every document other than web must equal the default render"
+
+  # Deployment: the same template and checks as the other services, one replica.
+  if f="$(find_doc "$WORK/ui" Deployment web)"; then
+    check_app_deployment "$f" web
+    grep -q '^  replicas: 1$' "$f" || fail "ui: web must run one replica (in-memory session token store)"
+    grep -q 'name: web-config' "$f" || fail "ui: web must read the web-config ConfigMap"
+  fi
+
+  # Service: NodePort 30510 on port 8080, mapped to host port 5100 by deploy/kind/cluster.yaml.
+  if f="$(find_doc "$WORK/ui" Service web)"; then
+    grep -q 'type: NodePort' "$f" || fail "ui: Service web must be NodePort"
+    grep -q "nodePort: $UI_NODEPORT\$" "$f" || fail "ui: Service web must use nodePort $UI_NODEPORT"
+    grep -Eq '^ *port: 8080$' "$f" || fail "ui: Service web must expose port 8080"
+  fi
+  UI_RENDERED_NODEPORTS="$(grep -h 'nodePort:' "$WORK"/ui/doc*.yaml | sed 's/.*nodePort: *//' | sort -n | tr '\n' ' ')"
+  [ "$UI_RENDERED_NODEPORTS" = "$KIND_NODEPORTS" ] \
+    || fail "ui: nodePorts ($UI_RENDERED_NODEPORTS) must equal the containerPorts of deploy/kind/cluster.yaml ($KIND_NODEPORTS)"
+
+  # Settings, as in the compose.yaml web service: the browser-facing issuer, the in-cluster backchannel, the gateway.
+  if f="$(find_doc "$WORK/ui" ConfigMap web-config)"; then
+    for key in 'Auth__Authority: "http://localhost:8081/realms/ledgerline"' \
+      'Auth__MetadataAddress: "http://keycloak:8081/realms/ledgerline/.well-known/openid-configuration"' \
+      'Auth__RequireHttpsMetadata: "false"' 'Gateway__BaseUrl: "http://gateway:8080"' \
+      'OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-lgtm:4317"'; do
+      grep -q -- "$key" "$f" || fail "ui: web ConfigMap misses $key"
+    done
+    if grep -Eq 'Password=|amqp://|ApiKey|[Ss]ecret' "$f"; then fail "ui: web ConfigMap carries a secret value"; fi
+  fi
+else
+  cat "$WORK/ui.yaml.err" >&2
+  fail "helm template --set ui.enabled=true failed"
+fi
+
+# With the infrastructure-only pass the UI adds nothing (it has no Secret and no hook Job).
+if helm_render "$WORK/uiinfra.yaml" --set ui.enabled=true --set infraOnly=true; then
+  cmp -s "$WORK/infra.yaml" "$WORK/uiinfra.yaml" || fail "ui infraOnly: the render must equal the infraOnly render without ui"
+else
+  cat "$WORK/uiinfra.yaml.err" >&2
+  fail "helm template --set ui.enabled=true --set infraOnly=true failed"
+fi
+
+# Both switches together.
+if helm_render "$WORK/uip2.yaml" --set ui.enabled=true --set phase2.enabled=true; then
+  split_docs "$WORK/uip2.yaml" "$WORK/uip2"
+  list_docs "$WORK/uip2" >"$WORK/uip2.list"
+  for svc in web $PHASE2_SERVICES; do
+    grep -qx "Deployment $svc" "$WORK/uip2.list" || fail "ui and phase2: Deployment $svc is not rendered"
+  done
+  [ "$(wc -l <"$WORK/uip2.list")" -eq "$(($(wc -l <"$WORK/p2.list") + 3))" ] \
+    || fail "ui and phase2: expected exactly 3 documents more than the phase2 render"
+  UIP2_NODEPORTS="$(grep -h 'nodePort:' "$WORK"/uip2/doc*.yaml | sed 's/.*nodePort: *//' | sort -n | tr '\n' ' ')"
+  [ "$UIP2_NODEPORTS" = "$KIND_NODEPORTS" ] || fail "ui and phase2: nodePorts ($UIP2_NODEPORTS) must equal $KIND_NODEPORTS"
+else
+  cat "$WORK/uip2.yaml.err" >&2
+  fail "helm template --set ui.enabled=true --set phase2.enabled=true failed"
 fi
 
 if [ "$FAILURES" -ne 0 ]; then

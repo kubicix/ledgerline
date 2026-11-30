@@ -1,5 +1,5 @@
-# Builds the six application images, loads them into the kind cluster "ledgerline" and installs or upgrades the Helm
-# release "ledgerline" (ADR 0011). Run scripts/kind-up.ps1 first. Extra arguments are passed to helm, for example
+# Builds the six application images (plus the Phase 2 and demo UI images when switched on, below), loads them into
+# the kind cluster "ledgerline" and installs or upgrades the Helm release "ledgerline" (ADR 0011). Run scripts/kind-up.ps1 first. Extra arguments are passed to helm, for example
 #   ./scripts/kind-deploy.ps1 --set services.payments.replicas=2
 # Two passes on a first install (docs/kubernetes.md): the migration Jobs are pre-install/pre-upgrade hooks, so the
 # infrastructure they wait for must exist before they run. When the release does not exist yet, the first pass installs
@@ -19,10 +19,15 @@ $Images = @('ledgerline-accounts:local', 'ledgerline-payments:local', 'ledgerlin
 $HelmArgs = @($args)
 $Profiles = @('--profile', 'app')
 # Phase 2 (docs/kubernetes.md): with --set phase2.enabled=true among the arguments, the Reporting and Reconciliation
-# images are built and loaded too. Without it nothing changes.
+# images are built and loaded too. Demo UI: with --set ui.enabled=true, the web image is built and loaded too. Both can
+# be given together. Without either nothing changes.
 if (@($HelmArgs | Where-Object { "$_" -like '*phase2.enabled=true*' }).Count -gt 0) {
-    $Profiles = @('--profile', 'app', '--profile', 'phase2')
+    $Profiles += @('--profile', 'phase2')
     $Images += @('ledgerline-reporting:local', 'ledgerline-reconciliation:local')
+}
+if (@($HelmArgs | Where-Object { "$_" -like '*ui.enabled=true*' }).Count -gt 0) {
+    $Profiles += @('--profile', 'ui')
+    $Images += @('ledgerline-web:local')
 }
 
 foreach ($tool in 'docker', 'kind', 'helm', 'kubectl') {

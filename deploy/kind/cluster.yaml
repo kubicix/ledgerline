@@ -22,3 +22,8 @@ nodes:
       - containerPort: 30025
         hostPort: 8025
         protocol: TCP
+      # Demo UI (rendered only with ui.enabled=true; the realm redirect URI is localhost:5100). An existing cluster
+      # picks up a new mapping only when it is created again (kind-down, then kind-up).
+      - containerPort: 30510
+        hostPort: 5100
+        protocol: TCP
