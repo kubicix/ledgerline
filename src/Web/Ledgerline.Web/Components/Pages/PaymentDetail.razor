@@ -60,6 +60,8 @@ else
                 @if (entry.Step != "None")
                 {
                     <span data-testid="timeline-step">@entry.Step</span>
+                    @* Razor drops the whitespace after this block; keep one space before the outcome. *@
+                    @(" ")
                 }
                 <span data-testid="timeline-outcome">@entry.Outcome</span>
                 <span data-testid="timeline-at">@TimeFormatter.FormatPrecise(entry.At)</span>
