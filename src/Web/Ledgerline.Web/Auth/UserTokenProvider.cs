@@ -9,7 +9,8 @@ namespace Ledgerline.Web.Auth;
 /// <summary>
 /// Singleton. Refreshes with the stored refresh token against the token endpoint from the OIDC discovery document
 /// (public client: <c>client_id</c>, no secret). Refreshes of one session are serialized so a refresh token is never
-/// sent twice; a failed refresh removes the session's tokens and is not retried.
+/// sent twice. A refresh is not tied to any caller's cancellation and is limited to 30 s. A failed refresh ends the
+/// session (<see cref="ITokenStore.Remove"/>) and is not retried.
 /// </summary>
 public sealed partial class UserTokenProvider(
     ITokenStore store,
@@ -23,6 +24,9 @@ public sealed partial class UserTokenProvider(
 
     private static readonly TimeSpan MinimumLifetime = TimeSpan.FromSeconds(30);
 
+    // Bounds how long one session's gate is held; the HttpClient default would be 100 s.
+    private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(30);
+
     // Striped locks: one session always maps to the same lock, and the number of locks stays fixed.
     private readonly SemaphoreSlim[] locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
@@ -32,12 +36,20 @@ public sealed partial class UserTokenProvider(
         if (IsUsable(tokens)) return tokens.AccessToken;
         var gate = locks[(uint)StringComparer.Ordinal.GetHashCode(sessionId) % (uint)locks.Length];
         await gate.WaitAsync(ct);
+        // From here the gate belongs to the refresh, which runs to completion and stores its result even when this
+        // caller is cancelled; ct only ends this caller's wait for it.
+        return await RefreshHoldingGateAsync(sessionId, gate).WaitAsync(ct);
+    }
+
+    private async Task<string?> RefreshHoldingGateAsync(string sessionId, SemaphoreSlim gate)
+    {
         try
         {
             // Another caller may have refreshed, or failed to, while this one waited.
-            if (!store.TryGet(sessionId, out tokens)) return null;
+            if (!store.TryGet(sessionId, out var tokens)) return null;
             if (IsUsable(tokens)) return tokens.AccessToken;
-            var refreshed = tokens.RefreshToken is null ? null : await RefreshAsync(tokens.RefreshToken, ct);
+            using var timeout = new CancellationTokenSource(RefreshTimeout);
+            var refreshed = tokens.RefreshToken is null ? null : await RefreshAsync(tokens.RefreshToken, timeout.Token);
             if (refreshed is null)
             {
                 store.Remove(sessionId);
@@ -54,6 +66,7 @@ public sealed partial class UserTokenProvider(
 
     private bool IsUsable(UserTokens tokens) => tokens.ExpiresAt - time.GetUtcNow() >= MinimumLifetime;
 
+    /// <param name="ct">The refresh timeout only, never a caller's token, so a cancellation here is a failed refresh.</param>
     private async Task<UserTokens?> RefreshAsync(string refreshToken, CancellationToken ct)
     {
         try
@@ -74,8 +87,7 @@ public sealed partial class UserTokenProvider(
             if (string.IsNullOrEmpty(body?.AccessToken)) return null;
             return new UserTokens(body.AccessToken, body.RefreshToken ?? refreshToken, time.GetUtcNow().AddSeconds(body.ExpiresIn));
         }
-        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException ||
-            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException or OperationCanceledException)
         {
             LogRefreshFailed(logger, error.GetType().Name);
             return null;

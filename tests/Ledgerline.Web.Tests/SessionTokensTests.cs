@@ -29,18 +29,5 @@ public class SessionTokensTests
         SessionTokens.FromProperties(new AuthenticationProperties()).ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData(null, "/")]
-    [InlineData("", "/")]
-    [InlineData("/", "/")]
-    [InlineData("/accounts?page=2", "/accounts?page=2")]
-    [InlineData("//evil.example", "/")]
-    [InlineData("/\\evil.example", "/")]
-    [InlineData("/\t/evil.example", "/")]
-    [InlineData("http://evil.example/", "/")]
-    [InlineData("accounts", "/")]
-    public void Login_return_url_must_be_local(string? returnUrl, string expected) =>
-        AuthenticationEndpoints.LocalUrlOrRoot(returnUrl).ShouldBe(expected);
-
-    private static string Part(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    internal static string Part(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

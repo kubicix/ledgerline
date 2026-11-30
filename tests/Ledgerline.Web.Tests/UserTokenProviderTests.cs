@@ -38,7 +38,7 @@ public class UserTokenProviderTests
     public async Task Expiring_access_token_is_refreshed_once_for_concurrent_callers()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var endpoint = new StubTokenEndpoint(async () =>
+        var endpoint = new StubTokenEndpoint(async _ =>
         {
             await release.Task;
             return Json("""{"access_token":"access-2","refresh_token":"refresh-2","expires_in":300}""");
@@ -64,7 +64,7 @@ public class UserTokenProviderTests
     [Fact]
     public async Task Failed_refresh_returns_null_and_removes_the_session()
     {
-        var endpoint = new StubTokenEndpoint(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)));
+        var endpoint = new StubTokenEndpoint(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)));
         var store = new InMemoryTokenStore();
         store.Set(Session, new UserTokens("access-1", "refresh-1", Now.AddSeconds(-1)));
 
@@ -72,6 +72,48 @@ public class UserTokenProviderTests
 
         token.ShouldBeNull();
         endpoint.Calls.ShouldBe(1);
+        store.TryGet(Session, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Cancelled_lock_holder_does_not_let_waiters_resend_the_refresh_token()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new StubTokenEndpoint(async cancellationToken =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            return Json("""{"access_token":"access-2","refresh_token":"refresh-2","expires_in":300}""");
+        });
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now));
+        var provider = CreateProvider(store, endpoint);
+        using var holderAborted = new CancellationTokenSource();
+
+        var holder = provider.GetAccessTokenAsync(Session, holderAborted.Token).AsTask();
+        await entered.Task;
+        var waiters = Enumerable.Range(0, 3).Select(_ => provider.GetAccessTokenAsync(Session, CancellationToken.None).AsTask()).ToArray();
+        await holderAborted.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(holder);
+        release.SetResult();
+        var tokens = await Task.WhenAll(waiters);
+
+        tokens.ShouldAllBe(token => token == "access-2");
+        endpoint.RefreshTokensSent.ShouldBe(["refresh-1"]);
+    }
+
+    [Fact]
+    public async Task Failed_refresh_ends_the_session_so_the_cookie_tokens_cannot_seed_it_again()
+    {
+        var endpoint = new StubTokenEndpoint(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)));
+        var store = new InMemoryTokenStore();
+        var cookieTokens = new UserTokens("access-1", "refresh-1", Now);
+        store.Set(Session, cookieTokens);
+
+        (await CreateProvider(store, endpoint).GetAccessTokenAsync(Session, CancellationToken.None)).ShouldBeNull();
+
+        store.TrySeed(Session, cookieTokens).ShouldBeFalse();
         store.TryGet(Session, out _).ShouldBeFalse();
     }
 
@@ -111,11 +153,14 @@ public class UserTokenProviderTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class StubTokenEndpoint(Func<Task<HttpResponseMessage>>? respond = null) : HttpMessageHandler
+    private sealed class StubTokenEndpoint(Func<CancellationToken, Task<HttpResponseMessage>>? respond = null) : HttpMessageHandler
     {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> refreshTokensSent = new();
         private int calls;
 
         public int Calls => calls;
+
+        public IReadOnlyCollection<string> RefreshTokensSent => refreshTokensSent.ToArray();
 
         public Dictionary<string, string>? LastForm { get; private set; }
 
@@ -125,7 +170,8 @@ public class UserTokenProviderTests
             request.RequestUri.ShouldBe(new Uri("http://keycloak.test/token"));
             var form = await request.Content!.ReadAsStringAsync(cancellationToken);
             LastForm = form.Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1]));
-            return await (respond ?? throw new InvalidOperationException("No token call expected."))();
+            refreshTokensSent.Enqueue(LastForm["refresh_token"]);
+            return await (respond ?? throw new InvalidOperationException("No token call expected."))(cancellationToken);
         }
     }
 }

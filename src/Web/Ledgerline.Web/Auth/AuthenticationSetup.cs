@@ -71,7 +71,8 @@ public static class AuthenticationSetup
 
     /// <summary>
     /// Runs on every HTTP request, including the page load that starts a circuit. Re-seeds the store from the cookie
-    /// after a restart, and signs the user out when no usable access token can be had (expired and refresh failed).
+    /// after a restart, and signs the user out when no usable access token can be had (session ended, or expired and
+    /// the refresh failed).
     /// </summary>
     private static async Task ValidatePrincipalAsync(CookieValidatePrincipalContext context)
     {
@@ -80,7 +81,9 @@ public static class AuthenticationSetup
         if (!string.IsNullOrEmpty(sessionId))
         {
             var store = services.GetRequiredService<ITokenStore>();
-            if (!store.TryGet(sessionId, out _) && SessionTokens.FromProperties(context.Properties) is { } saved) store.Set(sessionId, saved);
+            // TrySeed never overwrites newer tokens and is refused for an ended session (logout, failed refresh); the
+            // provider then finds no tokens and the principal is rejected below.
+            if (!store.TryGet(sessionId, out _) && SessionTokens.FromProperties(context.Properties) is { } saved) store.TrySeed(sessionId, saved);
             var accessToken = await services.GetRequiredService<IUserTokenProvider>().GetAccessTokenAsync(sessionId, context.HttpContext.RequestAborted);
             if (accessToken is not null) return;
         }
