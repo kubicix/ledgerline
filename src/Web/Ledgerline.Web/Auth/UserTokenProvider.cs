@@ -9,7 +9,7 @@ namespace Ledgerline.Web.Auth;
 /// Singleton. Refreshes with the stored refresh token against the token endpoint from the OIDC discovery document
 /// (public client: <c>client_id</c>, no secret). Refreshes of one session are serialized so a refresh token is never
 /// sent twice. A refresh is not tied to any caller's cancellation and is limited to 30 s. A failed refresh ends the
-/// session (<see cref="ITokenStore.Remove"/>) and is not retried.
+/// session (<see cref="ITokenStore.TryEnd"/>, only while the store still holds the tokens it started from) and is not retried.
 /// </summary>
 public sealed partial class UserTokenProvider(
     ITokenStore store,
@@ -51,11 +51,11 @@ public sealed partial class UserTokenProvider(
             var refreshed = tokens.RefreshToken is null ? null : await RefreshAsync(tokens.RefreshToken, timeout.Token);
             if (refreshed is null)
             {
-                store.Remove(sessionId);
-                return null;
+                if (store.TryEnd(sessionId, tokens)) return null;
             }
-            if (store.TryReplace(sessionId, tokens, refreshed)) return refreshed.AccessToken;
-            // A logout or a new sign-in landed during the refresh: never hand out tokens the store refused.
+            else if (store.TryReplace(sessionId, tokens, refreshed)) return refreshed.AccessToken;
+            // A logout or a new sign-in landed during the refresh: never hand out tokens the store refused, and a failed
+            // refresh does not end the session of a new sign-in.
             return store.TryGet(sessionId, out var current) && IsUsable(current) ? current.AccessToken : null;
         }
         finally

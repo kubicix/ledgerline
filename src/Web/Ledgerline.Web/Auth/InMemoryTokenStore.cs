@@ -11,6 +11,8 @@ namespace Ledgerline.Web.Auth;
 ///   refresh after that fails.
 /// - Ended sessions are kept for the life of the process; the growth is bounded by the number of logouts and failed
 ///   refreshes, which is acceptable for the demo. A new sign-in with the same Keycloak sid clears the mark.
+/// - The live tokens of a session that was abandoned without a logout (the browser closed) are never evicted; they stay
+///   in memory for the life of the process.
 /// - The cookie keeps the tokens from sign-in and a refresh does not rewrite it, so after a restart the re-seed may post
 ///   an already rotated refresh token and the user then logs in again.
 /// </summary>
@@ -61,6 +63,17 @@ public sealed class InMemoryTokenStore : ITokenStore
         {
             tokens.Remove(sessionId);
             ended.Add(sessionId);
+        }
+    }
+
+    public bool TryEnd(string sessionId, UserTokens expected)
+    {
+        lock (gate)
+        {
+            if (!tokens.TryGetValue(sessionId, out var current) || current != expected) return false;
+            tokens.Remove(sessionId);
+            ended.Add(sessionId);
+            return true;
         }
     }
 }

@@ -194,6 +194,34 @@ public class UserTokenProviderTests
     }
 
     [Fact]
+    public async Task Failed_refresh_that_overlaps_a_new_sign_in_keeps_the_sign_in_tokens_and_the_session()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new StubTokenEndpoint(async _ =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now));
+        var provider = CreateProvider(store, endpoint);
+        var signIn = new UserTokens("access-3", "refresh-3", Now.AddMinutes(5));
+
+        var call = provider.GetAccessTokenAsync(Session, CancellationToken.None).AsTask();
+        await entered.Task;
+        store.Set(Session, signIn);
+        release.SetResult();
+
+        (await call).ShouldBe("access-3");
+        store.TryGet(Session, out var stored).ShouldBeTrue();
+        stored.ShouldBe(signIn);
+        // Not ended: a refresh of the sign-in's tokens is still accepted.
+        store.TryReplace(Session, signIn, new UserTokens("access-4", "refresh-4", Now.AddMinutes(10))).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Refresh_that_times_out_returns_null_and_ends_the_session()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

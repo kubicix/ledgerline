@@ -476,15 +476,16 @@ public class MerchantPaymentsPageTests
     }
 
     [Fact]
-    public void Merchant_payments_page_with_an_ended_session_sends_the_browser_to_login()
+    public void Merchant_payments_page_with_an_ended_session_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, "/merchant/payments", tokens: new FakeTokenProvider(_ => null), time: new ManualTimeProvider());
 
         var page = context.Render<MerchantPayments>();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fmerchant%2Fpayments");
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fmerchant%2Fpayments");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
     }
 

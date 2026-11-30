@@ -217,15 +217,16 @@ public class RiskRulesPageTests
     }
 
     [Fact]
-    public void Risk_rules_with_an_ended_session_send_the_browser_to_login()
+    public void Risk_rules_with_an_ended_session_show_a_login_link_and_do_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, "/admin/risk-rules", tokens: new FakeTokenProvider(_ => null));
 
         var page = context.Render<RiskRules>();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fadmin%2Frisk-rules");
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fadmin%2Frisk-rules");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
     }
 }

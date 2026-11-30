@@ -234,6 +234,8 @@ Limits of this demo setup:
 - The data protection keys that protect the session cookie stay at the default location inside the container. A new
   container (a rollout, a deleted pod or a node restart) starts with new keys, so every user has to log in again.
 - Plain HTTP on `localhost:5100`; there is no TLS, as for the gateway.
+- Over plain HTTP on localhost the session cookie is not marked Secure, and browsers send a `localhost` cookie to every
+  port on `localhost`; that is acceptable for a local demo only.
 
 ### Keycloak and the token issuer
 

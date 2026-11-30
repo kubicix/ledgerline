@@ -166,16 +166,16 @@ public partial class WalletsPageTests
     }
 
     [Fact]
-    public void Expired_session_sends_the_browser_to_login_with_a_full_page_load()
+    public void Expired_session_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, tokens: new FakeTokenProvider(_ => null));
 
         var page = context.Render<Wallets>();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fwallets");
-        Redirects(context).Single().Options.ForceLoad.ShouldBeTrue();
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fwallets");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
     }
 
@@ -194,19 +194,21 @@ public partial class WalletsPageTests
     }
 
     [Fact]
-    public void Anonymous_visitor_without_a_session_goes_to_login()
+    public void Circuit_without_a_session_id_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, sessionId: null);
 
         var page = context.Render<Wallets>();
 
-        page.WaitForAssertion(() => Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fwallets"));
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fwallets");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
     }
 
     [Fact]
-    public void Session_ending_while_opening_a_wallet_sends_the_browser_to_login()
+    public void Session_ending_while_opening_a_wallet_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway()
             .OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "[]"))
@@ -219,8 +221,9 @@ public partial class WalletsPageTests
 
         page.Find("form").Submit();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Options.ForceLoad.ShouldBeTrue();
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fwallets");
+        Redirects(context).ShouldBeEmpty();
         gateway.To(HttpMethod.Post, "/api/accounts").ShouldBeEmpty();
     }
 }

@@ -5,11 +5,16 @@ namespace Ledgerline.Web.Components;
 
 /// <summary>
 /// What every page that calls the API needs: the client, the current problem, a busy flag, and one place for the error
-/// rules. An ended session (no usable token) sends the browser to login; an <see cref="ApiProblemException"/> becomes
-/// <see cref="Problem"/> for <c>ProblemAlert</c>. A 401 from the gateway is such a problem, not a redirect, so it cannot loop.
+/// rules. An <see cref="ApiProblemException"/> becomes <see cref="Problem"/> for <c>ProblemAlert</c>. A 401 from the gateway
+/// is such a problem, not a redirect, so it cannot loop. An ended session (no usable token) is shown the same way, with the
+/// "Log in again" link, and never navigates: the circuit of a page that is logging out stays alive through the logout
+/// redirects, and a navigation started from it would replace the logout navigation.
 /// </summary>
 public abstract class ApiPageBase : ComponentBase, IDisposable
 {
+    // Status 401 so that ProblemAlert offers the "Log in again" link, as for a token the gateway rejected. Nothing was sent.
+    private static readonly ApiProblemException SessionEnded = new(401, null, "Your session has ended", "Log in again to continue.", null);
+
     private readonly CancellationTokenSource disposedSource = new();
 
     protected ApiPageBase() => Disposed = disposedSource.Token;
@@ -39,7 +44,7 @@ public abstract class ApiPageBase : ComponentBase, IDisposable
         }
         catch (SessionExpiredException)
         {
-            Navigation.RedirectToLogin();
+            Problem = SessionEnded;
         }
         catch (ApiProblemException error)
         {

@@ -377,8 +377,9 @@ development passwords are in `deploy/compose/keycloak/ledgerline-realm.json`.
 ### Login and token flow
 
 Login is OpenID Connect against Keycloak ([ADR 0004](docs/adr/0004-identity-provider.md)): the public client
-`ledgerline-web`, authorization code with PKCE, no client secret. The browser keeps only an encrypted, HttpOnly session
-cookie, so page scripts never see a token. The Blazor server keeps the tokens in a server-side store, refreshes them,
+`ledgerline-web`, authorization code with PKCE, no client secret. The browser keeps an encrypted, HttpOnly session
+cookie that also carries the access, refresh and ID tokens, so the server can re-seed its store from it after a restart;
+page scripts never see a token. The Blazor server keeps the tokens in a server-side store, refreshes them,
 and calls the gateway with the user's bearer token. It never calls a service directly.
 
 ```mermaid
@@ -447,7 +448,8 @@ On kind the UI is off by default; `./scripts/kind-deploy.sh --set ui.enabled=tru
 the same port 5100 ([docs/kubernetes.md](docs/kubernetes.md)). Limits of this demo setup: it runs one replica, because
 the session tokens live in the memory of that one process; it serves plain HTTP on localhost; and its data protection
 keys live inside the container, so a new container (a rebuild or a replaced pod) ends every session and users log in
-again.
+again. Over plain HTTP on localhost the session cookie is not marked Secure, and browsers send a `localhost` cookie to
+every port on `localhost`; that is acceptable for a local demo only.
 
 ## Security scans in CI
 

@@ -31,8 +31,15 @@ public interface ITokenStore
     bool TryGet(string sessionId, [MaybeNullWhen(false)] out UserTokens tokens);
 
     /// <summary>
-    /// Removes the tokens and ends the session, so a later <see cref="TrySeed"/> or <see cref="TryReplace"/> for it is refused.
-    /// A sign-in <see cref="Set"/> clears the mark.
+    /// The logout write: removes the tokens and ends the session, so a later <see cref="TrySeed"/> or <see cref="TryReplace"/>
+    /// for it is refused. A sign-in <see cref="Set"/> clears the mark.
     /// </summary>
     void Remove(string sessionId);
+
+    /// <summary>
+    /// The failed-refresh write, a compare-and-set like <see cref="TryReplace"/>: removes the tokens and ends the session
+    /// (as <see cref="Remove"/>) only while the session's entry is still <paramref name="expected"/> (the tokens the refresh
+    /// started from). Returns false and changes nothing when the entry is gone or was replaced by a new sign-in.
+    /// </summary>
+    bool TryEnd(string sessionId, UserTokens expected);
 }

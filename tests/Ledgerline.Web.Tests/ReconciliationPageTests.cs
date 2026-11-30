@@ -233,15 +233,16 @@ public class ReconciliationPageTests
     }
 
     [Fact]
-    public void Reconciliation_with_an_ended_session_sends_the_browser_to_login()
+    public void Reconciliation_with_an_ended_session_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, "/admin/reconciliation", tokens: new FakeTokenProvider(_ => null));
 
         var page = context.Render<Reconciliation>();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fadmin%2Freconciliation");
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fadmin%2Freconciliation");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
     }
 

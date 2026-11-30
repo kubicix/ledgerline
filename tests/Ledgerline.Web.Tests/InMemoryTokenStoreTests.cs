@@ -81,4 +81,39 @@ public class InMemoryTokenStoreTests
 
         store.TryGet(Session, out _).ShouldBeFalse();
     }
+
+    [Fact]
+    public void TryEnd_over_the_expected_tokens_removes_them_and_ends_the_session()
+    {
+        var store = new InMemoryTokenStore();
+        store.Set(Session, FromCookie);
+
+        store.TryEnd(Session, FromCookie).ShouldBeTrue();
+
+        store.TryGet(Session, out _).ShouldBeFalse();
+        store.TrySeed(Session, FromCookie).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TryEnd_over_other_tokens_changes_nothing()
+    {
+        var store = new InMemoryTokenStore();
+        store.Set(Session, Fresh);
+
+        store.TryEnd(Session, FromCookie).ShouldBeFalse();
+
+        store.TryGet(Session, out var stored).ShouldBeTrue();
+        stored.ShouldBe(Fresh);
+        store.TryReplace(Session, Fresh, FromCookie).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TryEnd_of_a_session_without_an_entry_changes_nothing()
+    {
+        var store = new InMemoryTokenStore();
+
+        store.TryEnd(Session, FromCookie).ShouldBeFalse();
+
+        store.TrySeed(Session, FromCookie).ShouldBeTrue();
+    }
 }

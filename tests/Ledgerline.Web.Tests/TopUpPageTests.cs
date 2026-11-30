@@ -267,17 +267,41 @@ public partial class TopUpPageTests
     }
 
     [Fact]
-    public void TopUp_page_with_an_ended_session_sends_the_browser_to_login()
+    public void TopUp_page_with_an_ended_session_shows_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway();
         using var context = CreateContext(gateway, "/topup", tokens: new FakeTokenProvider(_ => null), time: new ManualTimeProvider());
 
         var page = context.Render<TopUp>();
 
-        page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
-        Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Ftopup");
-        Redirects(context).Single().Options.ForceLoad.ShouldBeTrue();
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Ftopup");
+        Redirects(context).ShouldBeEmpty();
         gateway.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Session_ending_during_a_poll_shows_a_login_link_and_does_not_navigate()
+    {
+        var time = new ManualTimeProvider();
+        var gateway = Gateway(StubGateway.Json(HttpStatusCode.OK, StubGateway.PaymentJson(PaymentId, "Processing")));
+        var calls = 0;
+        // Tokens for the wallet list, the POST and the first poll; the session ends before the second poll (a logout elsewhere).
+        using var context = CreateContext(gateway, "/topup", tokens: new FakeTokenProvider(_ => Interlocked.Increment(ref calls) <= 3 ? "access" : null), time: time);
+        var page = context.Render<TopUp>();
+        page.WaitForAssertion(() => page.Find("select[name='wallet']"));
+        page.Find("input[name='amount']").Change("12.50");
+        page.Find("form").Submit();
+        page.WaitForAssertion(() => page.Find("[data-testid='status']").TextContent.ShouldBe("Processing"));
+
+        await time.TickAsync(Step);
+        await time.TickAsync(Step);
+
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Your session has ended"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Ftopup");
+        Redirects(context).ShouldBeEmpty();
+        gateway.To(HttpMethod.Get, PaymentPath).Count.ShouldBe(1);
+        time.PendingTimers.ShouldBe(0);
     }
 
     /// <summary>A gateway with one TRY wallet, a POST that answers 202 Processing, and the given answers for the payment.</summary>
