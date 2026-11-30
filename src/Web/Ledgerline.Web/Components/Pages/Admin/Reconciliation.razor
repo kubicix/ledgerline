@@ -1,0 +1,193 @@
+@page "/admin/reconciliation"
+@* The role check is cosmetic: the gateway and the Reconciliation service enforce the admin role. *@
+@attribute [Authorize(Roles = "admin")]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Reconciliation</PageTitle>
+
+<h1>Reconciliation</h1>
+
+@if (Problem is { Status: 503 })
+{
+    @* Reconciliation is Phase 2. Without it the gateway answers 503 for the whole route, so that is the message, not an error page. *@
+    <div class="notice" role="status" data-testid="phase2-not-deployed">
+        <strong>Phase 2 is not deployed.</strong>
+        The gateway answered 503 for the reconciliation service. Start the stack with the Compose <code>phase2</code> profile
+        (<code>docker compose -f compose.yaml -f compose.phase2.yaml --profile app --profile phase2 up -d --wait</code>).
+        <button type="button" class="secondary" data-testid="check-again" disabled="@Busy" @onclick="CheckAgainAsync">Check again</button>
+    </div>
+}
+else
+{
+    <ProblemAlert Problem="Problem" />
+
+    @if (!loaded)
+    {
+        @if (Problem is null)
+        {
+            <p>Loading runs...</p>
+        }
+    }
+    else
+    {
+        <h2>Start a run</h2>
+        <form @onsubmit="StartAsync">
+            <div class="form-row">
+                <label>Business date <input type="date" name="business-date" value="@businessDate" @onchange="DateChanged" /></label>
+            </div>
+            <button type="submit" data-testid="run-start" disabled="@Busy">Start run</button>
+        </form>
+        @if (accepted is not null)
+        {
+            <p class="notice" data-testid="run-accepted">The run of @accepted was accepted. A run is started in the background, so it can take a moment to show up: open it from the list below.</p>
+        }
+
+        <h2>Runs</h2>
+        @if (runs.Count == 0)
+        {
+            <p data-testid="no-runs">No runs yet.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr><th>Business date</th><th>Status</th><th class="num">Matched</th><th class="num">Mismatched</th><th>Started</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var run in runs)
+                    {
+                        <tr data-testid="run-row" data-business-date="@run.BusinessDate">
+                            <td>@run.BusinessDate</td>
+                            <td><span class="@StatusStyle.Badge(run.Status)">@run.Status</span></td>
+                            <td class="num">@run.Matched</td>
+                            <td class="num">@run.Mismatched</td>
+                            <td>@TimeFormatter.Format(run.StartedAt)</td>
+                            <td><button type="button" class="secondary" data-testid="run-open" disabled="@Busy" @onclick="() => OpenAsync(run.BusinessDate)">Open</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (nextCursor is not null)
+        {
+            <button type="button" class="secondary" data-testid="load-more" disabled="@Busy" @onclick="LoadMoreAsync">Load more</button>
+        }
+
+        @if (selected is not null)
+        {
+            <h2>Run @selected.BusinessDate</h2>
+            <dl>
+                <dt>Status</dt><dd><span class="@StatusStyle.Badge(selected.Status)" data-testid="run-status">@selected.Status</span></dd>
+                <dt>Matched</dt><dd data-testid="run-matched">@selected.Matched</dd>
+                <dt>Mismatched</dt><dd data-testid="run-mismatched">@selected.Mismatched</dd>
+                <dt>Inputs incomplete</dt><dd data-testid="run-inputs-incomplete">@(selected.InputsIncomplete ? "Yes" : "No")</dd>
+                @if (!string.IsNullOrWhiteSpace(selected.Error))
+                {
+                    <dt>Error</dt><dd data-testid="run-error">@selected.Error</dd>
+                }
+                <dt>Started</dt><dd>@TimeFormatter.Format(selected.StartedAt)</dd>
+                @if (selected.CompletedAt is { } completed)
+                {
+                    <dt>Completed</dt><dd>@TimeFormatter.Format(completed)</dd>
+                }
+            </dl>
+
+            <h3>Mismatches</h3>
+            @if (items.Count == 0)
+            {
+                <p data-testid="no-items">No mismatches.</p>
+            }
+            @* Grouped by code in the order each code is first seen; the items keep the order the API returned them in. *@
+            @foreach (var group in items.GroupBy(item => item.Code))
+            {
+                <section data-testid="code-group" data-code="@group.Key">
+                    <h4><span data-testid="code-name">@group.Key</span> (<span data-testid="code-count">@group.Count()</span>)</h4>
+                    <table>
+                        <thead>
+                            <tr><th>Reference</th><th class="num">Bank</th><th class="num">Ledger</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in group)
+                            {
+                                <tr data-testid="item">
+                                    <td data-testid="item-reference">@item.Reference</td>
+                                    <td class="num" data-testid="item-bank">@Money(item.BankAmountMinor, item.Currency)</td>
+                                    <td class="num" data-testid="item-ledger">@Money(item.LedgerAmountMinor, item.Currency)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </section>
+            }
+        }
+    }
+}
+
+@code {
+    private readonly List<ReconciliationRun> runs = [];
+    private IReadOnlyList<MismatchItem> items = [];
+    private ReconciliationRun? selected;
+    private string? nextCursor;
+    private string? businessDate;
+    private string? accepted;
+    private bool loaded;
+
+    protected override Task OnInitializedAsync() => GuardAsync(() => LoadRunsAsync(null));
+
+    private void DateChanged(ChangeEventArgs change) => businessDate = change.Value?.ToString();
+
+    private Task CheckAgainAsync() => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        selected = null;
+        accepted = null;
+        await LoadRunsAsync(null);
+    });
+
+    private Task LoadMoreAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRunsAsync(nextCursor));
+
+    // The runs are shown as the API returns them (newest first), with the API's cursor.
+    private async Task LoadRunsAsync(string? cursor)
+    {
+        var page = await Api.ListReconciliationRunsAsync(cursor, Disposed);
+        if (cursor is null) runs.Clear();
+        runs.AddRange(page.Items);
+        nextCursor = page.NextCursor;
+        loaded = true;
+    }
+
+    // Starting is idempotent by business date on the API side (no Idempotency-Key). The date text goes to the API as typed.
+    private Task StartAsync() => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        accepted = null;
+        var started = await Api.StartReconciliationRunAsync(string.IsNullOrWhiteSpace(businessDate) ? null : businessDate, Disposed);
+        accepted = started.BusinessDate;
+        await LoadRunsAsync(null);
+        try
+        {
+            await ShowRunAsync(started.BusinessDate);
+        }
+        catch (ApiProblemException error) when (error.Status == 404)
+        {
+            // The API answers 202 and schedules the run; its row exists only once the job has started, so a 404 here is expected.
+        }
+    });
+
+    private Task OpenAsync(string date) => Busy ? Task.CompletedTask : GuardAsync(() =>
+    {
+        accepted = null;
+        return ShowRunAsync(date);
+    });
+
+    private async Task ShowRunAsync(string date)
+    {
+        selected = null;
+        var run = await Api.GetReconciliationRunAsync(date, Disposed);
+        items = await Api.ListMismatchItemsAsync(date, Disposed);
+        selected = run;
+    }
+
+    private static string Money(long? minor, string? currency) => minor is not { } amount ? "-"
+        : currency is null ? MoneyFormatter.FormatMajor(amount) + " (no currency)"
+        : MoneyFormatter.Format(amount, currency);
+}

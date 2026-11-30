@@ -1,23 +1,38 @@
 ﻿@inherits LayoutComponentBase
 
 <header class="top-bar">
-    <a href="">Ledgerline</a>
+    <NavLink class="brand" href="" Match="NavLinkMatch.All">Ledgerline</NavLink>
     <AuthorizeView>
         <Authorized>
-            <a href="wallets">Wallets</a>
-            <a href="topup">Top up</a>
-            <a href="transfer">Transfer</a>
-            <a href="pay">Pay</a>
-            @* Cosmetic: the gateway and the services enforce the role. *@
-            @if (context.User.IsInRole("merchant"))
-            {
-                <a href="merchant/payments">Merchant payments</a>
-            }
-            <span>@context.User.Identity?.Name</span>
-            <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
-                <AntiforgeryToken />
-                <button type="submit">Log out</button>
-            </form>
+            <nav>
+                <NavLink href="wallets">Wallets</NavLink>
+                <NavLink href="topup">Top up</NavLink>
+                <NavLink href="transfer">Transfer</NavLink>
+                <NavLink href="pay">Pay</NavLink>
+                <NavLink href="statement">Statement</NavLink>
+                <NavLink href="notifications">Notifications</NavLink>
+                @* Cosmetic: the gateway and the services enforce the roles. *@
+                @if (context.User.IsInRole("merchant"))
+                {
+                    <NavLink href="merchant/payments">Merchant payments</NavLink>
+                }
+                @if (context.User.IsInRole("admin"))
+                {
+                    <span class="nav-group" data-testid="admin-menu">
+                        <span class="nav-label">Admin</span>
+                        <NavLink href="admin/risk-rules">Risk rules</NavLink>
+                        <NavLink href="admin/reconciliation">Reconciliation</NavLink>
+                        <NavLink href="admin/accounts">Accounts</NavLink>
+                    </span>
+                }
+            </nav>
+            <div class="user">
+                <span>@context.User.Identity?.Name</span>
+                <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
+                    <AntiforgeryToken />
+                    <button type="submit" class="secondary">Log out</button>
+                </form>
+            </div>
         </Authorized>
         <NotAuthorized>
             <a href="@AuthenticationEndpoints.LoginPath" data-enhance-nav="false">Log in</a>

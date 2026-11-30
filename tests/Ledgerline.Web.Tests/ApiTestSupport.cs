@@ -17,6 +17,7 @@ internal sealed class StubGateway : HttpMessageHandler
 {
     private readonly Dictionary<string, List<Func<HttpResponseMessage>>> script = [];
     private readonly Dictionary<string, int> used = [];
+    private readonly Dictionary<string, Task> holds = [];
     private readonly List<RecordedRequest> requests = [];
 
     public IReadOnlyList<RecordedRequest> Requests
@@ -37,6 +38,13 @@ internal sealed class StubGateway : HttpMessageHandler
 
     public StubGateway OnPost(string path, params Func<HttpResponseMessage>[] responses) => On(HttpMethod.Post, path, responses);
 
+    /// <summary>Holds every answer of a route until <paramref name="until"/> completes (the request is recorded at once). For tests of calls that overlap.</summary>
+    public StubGateway Hold(HttpMethod method, string path, Task until)
+    {
+        holds[Route(method, path)] = until;
+        return this;
+    }
+
     public IReadOnlyList<RecordedRequest> To(HttpMethod method, string path) =>
         Requests.Where(request => request.Method == method && request.PathAndQuery == path).ToArray();
 
@@ -47,6 +55,7 @@ internal sealed class StubGateway : HttpMessageHandler
             request.Headers.TryGetValues("Idempotency-Key", out var keys) ? string.Join(",", keys) : null, body);
         lock (requests) requests.Add(recorded);
         var route = Route(recorded.Method, recorded.PathAndQuery);
+        if (holds.TryGetValue(route, out var hold)) await hold.WaitAsync(cancellationToken);
         if (!script.TryGetValue(route, out var responses)) return new HttpResponseMessage(HttpStatusCode.InternalServerError);
         int index;
         lock (used)
@@ -108,6 +117,28 @@ internal sealed class StubGateway : HttpMessageHandler
     /// <summary>The <c>Page&lt;T&gt;</c> envelope of the list endpoints: <c>{ "items": [...], "nextCursor": ... }</c>.</summary>
     public static string PageJson(string? nextCursor, params string[] items) =>
         $$"""{"items":[{{string.Join(",", items)}}],"nextCursor":{{Quoted(nextCursor)}}}""";
+
+    /// <summary>One statement line as <c>GET /api/accounts/{id}/entries</c> returns it.</summary>
+    public static string EntryJson(string entryId, string entryType, string direction, long amountMinor, long balanceAfterMinor,
+        string postedAt = "2026-11-13T10:16:02Z", string paymentId = "0193a7f2-5a00-7000-8000-000000000001") =>
+        $$"""{"journalEntryId":"{{entryId}}","entryType":"{{entryType}}","direction":"{{direction}}","amountMinor":{{amountMinor}},"currency":"TRY","balanceAfterMinor":{{balanceAfterMinor}},"paymentId":"{{paymentId}}","postedAt":"{{postedAt}}"}""";
+
+    public static string NotificationJson(string id, string template, string status, string subject, string createdAt = "2026-11-13T10:15:32Z",
+        string? sentAt = null, string? paymentId = "0193a7f2-5a00-7000-8000-000000000001") =>
+        $$"""{"id":"{{id}}","template":"{{template}}","paymentId":{{Quoted(paymentId)}},"status":"{{status}}","subject":"{{subject}}","createdAt":"{{createdAt}}","sentAt":{{Quoted(sentAt)}}}""";
+
+    /// <summary>A risk rule as <c>GET /api/risk/rules</c> returns it. Parameters that do not apply to the code are null, as the API gives them.</summary>
+    public static string RuleJson(string id, string code, string? currency = null, long? thresholdMinor = null, int? maxCount = null,
+        int? windowSeconds = null, bool enabled = true, string? kind = null) =>
+        $$"""{"id":"{{id}}","code":"{{code}}","kind":{{Quoted(kind)}},"currency":{{Quoted(currency)}},"thresholdMinor":{{Number(thresholdMinor)}},"maxCount":{{Number(maxCount)}},"windowSeconds":{{Number(windowSeconds)}},"enabled":{{(enabled ? "true" : "false")}}}""";
+
+    public static string RunJson(string businessDate, string status = "Completed", int matched = 0, int mismatched = 0, bool inputsIncomplete = false, string? error = null) =>
+        $$"""{"runId":"0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7f01","businessDate":"{{businessDate}}","status":"{{status}}","matched":{{matched}},"mismatched":{{mismatched}},"inputsIncomplete":{{(inputsIncomplete ? "true" : "false")}},"error":{{Quoted(error)}},"startedAt":"2026-11-14T01:00:00Z","completedAt":"2026-11-14T01:00:05Z"}""";
+
+    public static string ItemJson(string code, string reference, long? bankAmountMinor = null, long? ledgerAmountMinor = null, string? currency = "TRY") =>
+        $$"""{"code":"{{code}}","reference":"{{reference}}","bankAmountMinor":{{Number(bankAmountMinor)}},"ledgerAmountMinor":{{Number(ledgerAmountMinor)}},"currency":{{Quoted(currency)}}}""";
+
+    private static string Number(long? value) => value is null ? "null" : value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static string TimelineJson((string Step, string Outcome, string At)[] timeline) => string.Join(",",
         timeline.Select(entry => "{\"step\":\"" + entry.Step + "\",\"outcome\":\"" + entry.Outcome + "\",\"at\":\"" + entry.At + "\"}"));

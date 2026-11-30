@@ -67,10 +67,66 @@ public sealed class LedgerlineApi(HttpClient http, AuthenticationStateProvider a
     public Task<Page<Refund>> ListRefundsAsync(Guid paymentId, string? cursor = null, CancellationToken ct = default) =>
         SendAsync<Page<Refund>>(HttpMethod.Get, $"api/payments/{paymentId}/refunds{CursorQuery("?", cursor)}", null, null, ct);
 
+    /// <summary><c>GET /api/accounts/{id}/entries</c>: one page of statement lines, newest first, as the API returns them (its default page size).</summary>
+    public Task<Page<AccountEntry>> ListEntriesAsync(Guid accountId, string? cursor = null, CancellationToken ct = default) =>
+        SendAsync<Page<AccountEntry>>(HttpMethod.Get, $"api/accounts/{accountId}/entries{CursorQuery("?", cursor)}", null, null, ct);
+
+    /// <summary><c>GET /api/notifications</c>: one page of the caller's own notifications, newest first.</summary>
+    public Task<Page<Notification>> ListNotificationsAsync(string? cursor = null, CancellationToken ct = default) =>
+        SendAsync<Page<Notification>>(HttpMethod.Get, $"api/notifications{CursorQuery("?", cursor)}", null, null, ct);
+
+    /// <summary><c>GET /api/accounts/{id}</c>: any account for an admin.</summary>
+    public Task<Account> GetAccountAsync(Guid accountId, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Get, $"api/accounts/{accountId}", null, null, ct);
+
+    /// <summary><c>POST /api/accounts/{id}/freeze</c> (admin, needs an Idempotency-Key, answers 204 without a body).</summary>
+    public Task FreezeAccountAsync(Guid accountId, string idempotencyKey, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, $"api/accounts/{accountId}/freeze", idempotencyKey, ct);
+
+    /// <summary><c>POST /api/accounts/{id}/unfreeze</c> (admin, needs an Idempotency-Key, answers 204 without a body).</summary>
+    public Task UnfreezeAccountAsync(Guid accountId, string idempotencyKey, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, $"api/accounts/{accountId}/unfreeze", idempotencyKey, ct);
+
+    /// <summary><c>GET /api/ledger/trial-balance</c> (admin).</summary>
+    public Task<TrialBalance> GetTrialBalanceAsync(CancellationToken ct = default) =>
+        SendAsync<TrialBalance>(HttpMethod.Get, "api/ledger/trial-balance", null, null, ct);
+
+    /// <summary><c>GET /api/risk/rules</c> (admin): every rule; the API has no paging here.</summary>
+    public async Task<IReadOnlyList<RiskRule>> ListRiskRulesAsync(CancellationToken ct = default) =>
+        (await SendAsync<RiskRuleList>(HttpMethod.Get, "api/risk/rules", null, null, ct)).Items;
+
+    /// <summary><c>PUT /api/risk/rules/{id}</c> (admin). A PUT, so it takes no Idempotency-Key. Answers the rule as saved.</summary>
+    public Task<RiskRule> UpdateRiskRuleAsync(Guid ruleId, RiskRuleUpdate update, CancellationToken ct = default) =>
+        SendAsync<RiskRule>(HttpMethod.Put, $"api/risk/rules/{ruleId}", update, null, ct);
+
+    /// <summary><c>GET /api/reconciliation/runs</c> (admin, Phase 2): one page of runs, newest first. The gateway answers 503 when the service is not deployed.</summary>
+    public Task<Page<ReconciliationRun>> ListReconciliationRunsAsync(string? cursor = null, CancellationToken ct = default) =>
+        SendAsync<Page<ReconciliationRun>>(HttpMethod.Get, $"api/reconciliation/runs{CursorQuery("?", cursor)}", null, null, ct);
+
+    /// <summary><c>POST /api/reconciliation/runs</c> (admin, Phase 2): starts or re-runs a date. No Idempotency-Key: the API is idempotent by business date.</summary>
+    public Task<StartRunResponse> StartReconciliationRunAsync(string? businessDate, CancellationToken ct = default) =>
+        SendAsync<StartRunResponse>(HttpMethod.Post, "api/reconciliation/runs", new StartRunRequest(businessDate), null, ct);
+
+    /// <summary><c>GET /api/reconciliation/runs/{businessDate}</c> (admin, Phase 2).</summary>
+    public Task<ReconciliationRun> GetReconciliationRunAsync(string businessDate, CancellationToken ct = default) =>
+        SendAsync<ReconciliationRun>(HttpMethod.Get, $"api/reconciliation/runs/{Uri.EscapeDataString(businessDate)}", null, null, ct);
+
+    /// <summary><c>GET /api/reconciliation/runs/{businessDate}/items</c> (admin, Phase 2): the mismatches as a plain list (no paging, no cursor).</summary>
+    public Task<IReadOnlyList<MismatchItem>> ListMismatchItemsAsync(string businessDate, CancellationToken ct = default) =>
+        SendAsync<IReadOnlyList<MismatchItem>>(HttpMethod.Get, $"api/reconciliation/runs/{Uri.EscapeDataString(businessDate)}/items", null, null, ct);
+
     private static string CursorQuery(string separator, string? cursor) =>
         string.IsNullOrEmpty(cursor) ? "" : separator + "cursor=" + Uri.EscapeDataString(cursor);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey, CancellationToken ct)
+    private Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey, CancellationToken ct) =>
+        ExecuteAsync(method, path, body, idempotencyKey, ReadBodyAsync<T>, ct);
+
+    /// <summary>For the 204 answers (freeze, unfreeze): no body is read.</summary>
+    private async Task SendNoContentAsync(HttpMethod method, string path, string idempotencyKey, CancellationToken ct) =>
+        await ExecuteAsync<object?>(method, path, null, idempotencyKey, (_, _) => Task.FromResult<object?>(null), ct);
+
+    private async Task<T> ExecuteAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct)
     {
         var state = await authentication.GetAuthenticationStateAsync();
         if (state.User.FindFirst(AuthClaims.SessionId)?.Value is not { Length: > 0 } sessionId) throw new SessionExpiredException();
@@ -82,7 +138,7 @@ public sealed class LedgerlineApi(HttpClient http, AuthenticationStateProvider a
         {
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode) throw await ApiProblemException.FromResponseAsync(response, ct);
-            return await ReadBodyAsync<T>(response, ct);
+            return await read(response, ct);
         }
         catch (HttpRequestException)
         {

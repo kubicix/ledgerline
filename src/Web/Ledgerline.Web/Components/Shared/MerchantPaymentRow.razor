@@ -5,10 +5,10 @@
 
 <tr data-testid="payment-row" data-payment-id="@current.Id">
     <td><a href="payments/@current.Id" data-testid="payment-detail-link">@current.Id</a></td>
-    <td data-testid="row-status">@current.Status</td>
-    <td data-testid="row-amount">@MoneyFormatter.Format(current.AmountMinor, current.Currency)</td>
-    <td data-testid="row-captured">@MoneyFormatter.Format(current.CapturedMinor, current.Currency)</td>
-    <td data-testid="row-refunded">@MoneyFormatter.Format(current.RefundedMinor, current.Currency)</td>
+    <td><span class="@StatusStyle.Badge(current.Status)" data-testid="row-status">@current.Status</span></td>
+    <td class="num" data-testid="row-amount">@MoneyFormatter.Format(current.AmountMinor, current.Currency)</td>
+    <td class="num" data-testid="row-captured">@MoneyFormatter.Format(current.CapturedMinor, current.Currency)</td>
+    <td class="num" data-testid="row-refunded">@MoneyFormatter.Format(current.RefundedMinor, current.Currency)</td>
     <td>@TimeFormatter.Format(current.CreatedAt)</td>
     <td>
         @if (current.Status == "Authorized")
@@ -93,7 +93,7 @@
         if (refundAmount is not { } amount) return AmountMissing();
         if (Busy) return Task.CompletedTask;
         amountError = null;
-        return GuardAsync(async () =>
+        return ActionGuardAsync(async () =>
         {
             timedOut = false;
             refund = await refundPayment.RunAsync(key => Api.CreateRefundAsync(current.Id, amount, key, Disposed));
@@ -111,7 +111,7 @@
     });
 
     /// <summary>Capture and void answer with the payment already moving (Capturing, Voiding): show it, then follow it.</summary>
-    private Task ActAsync(Func<Task<Payment>> send) => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    private Task ActAsync(Func<Task<Payment>> send) => Busy ? Task.CompletedTask : ActionGuardAsync(async () =>
     {
         amountError = null;
         timedOut = false;
@@ -120,6 +120,36 @@
         StateHasChanged();
         await FollowPaymentAsync();
     });
+
+    /// <summary>
+    /// <see cref="ApiPageBase.GuardAsync"/> for a capture, void or refund. When the API refuses it with a problem that a retry
+    /// cannot cure (for example 409 because the payment was captured or voided elsewhere), the row would stay stale with the
+    /// same buttons, so the payment is read once more. The problem stays visible; a failed re-read changes nothing.
+    /// </summary>
+    private Task ActionGuardAsync(Func<Task> action) => GuardAsync(async () =>
+    {
+        try
+        {
+            await action();
+        }
+        catch (ApiProblemException error) when (!error.IsRetryable)
+        {
+            await ReReadAsync();
+            throw;
+        }
+    });
+
+    private async Task ReReadAsync()
+    {
+        try
+        {
+            current = await Api.GetPaymentAsync(current.Id, Disposed);
+        }
+        catch (Exception error) when (error is ApiProblemException or SessionExpiredException)
+        {
+            // Keep the row as it is; the original problem is what the user needs to see.
+        }
+    }
 
     // Stops at a final status, or back at Authorized (the capture was rejected and the authorization is restored).
     private async Task FollowPaymentAsync()

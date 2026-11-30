@@ -998,7 +998,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T05: Statements, notifications, admin pages
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T04. Statement and reconciliation pages need M5; if M5 is not done, build the statement page on `GET /api/accounts/{id}/entries` and skip the reconciliation page.
 **Files:** `Components/Pages/{Statement.razor,Notifications.razor,Admin/RiskRules.razor,Admin/Reconciliation.razor,Admin/Accounts.razor}` (admin pages visible only with role `admin`: edit rules, start and inspect reconciliation runs, freeze and unfreeze, trial balance).

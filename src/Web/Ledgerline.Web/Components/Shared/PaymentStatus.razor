@@ -1,7 +1,7 @@
 @* Display only: the status of a payment, its amount, and the failure reason the API gave (never one made up here). *@
 <div class="payment-status" data-testid="payment-status">
     <p>
-        Status: <strong data-testid="status">@Payment.Status</strong>
+        Status: <strong class="@StatusStyle.Badge(Payment.Status)" data-testid="status">@Payment.Status</strong>
         (<span data-testid="payment-amount">@MoneyFormatter.Format(Payment.AmountMinor, Payment.Currency)</span>)
     </p>
     @if (!string.IsNullOrWhiteSpace(Payment.FailureReason))

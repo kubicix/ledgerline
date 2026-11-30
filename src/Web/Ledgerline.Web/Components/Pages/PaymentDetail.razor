@@ -21,7 +21,7 @@ else
     <dl>
         <dt>Id</dt><dd data-testid="detail-id">@payment.Id</dd>
         <dt>Kind</dt><dd data-testid="detail-kind">@payment.Kind</dd>
-        <dt>Status</dt><dd data-testid="detail-status">@payment.Status</dd>
+        <dt>Status</dt><dd><span class="@StatusStyle.Badge(payment.Status)" data-testid="detail-status">@payment.Status</span></dd>
         <dt>Amount</dt><dd data-testid="detail-amount">@MoneyFormatter.Format(payment.AmountMinor, payment.Currency)</dd>
         @if (payment.CaptureMode is not null)
         {
@@ -72,14 +72,14 @@ else
     {
         <table>
             <thead>
-                <tr><th>Amount</th><th>Status</th><th>Created</th><th>Reason</th></tr>
+                <tr><th class="num">Amount</th><th>Status</th><th>Created</th><th>Reason</th></tr>
             </thead>
             <tbody>
                 @foreach (var refund in refunds)
                 {
                     <tr data-testid="refund-row">
-                        <td data-testid="refund-amount">@MoneyFormatter.Format(refund.AmountMinor, payment.Currency)</td>
-                        <td data-testid="refund-status">@refund.Status</td>
+                        <td class="num" data-testid="refund-amount">@MoneyFormatter.Format(refund.AmountMinor, payment.Currency)</td>
+                        <td><span class="@StatusStyle.Badge(refund.Status)" data-testid="refund-status">@refund.Status</span></td>
                         <td data-testid="refund-created">@TimeFormatter.Format(refund.CreatedAt)</td>
                         <td>@refund.FailureReason</td>
                     </tr>
@@ -91,8 +91,12 @@ else
     {
         <button type="button" data-testid="load-more-refunds" disabled="@Busy" @onclick="LoadMoreRefundsAsync">Load more refunds</button>
     }
+}
 
-    <p><button type="button" data-testid="reload" disabled="@Busy" @onclick="ReloadAsync">Reload</button></p>
+@* Also when the first load failed, so there is a way to try again. *@
+@if (payment is not null || Problem is not null)
+{
+    <p><button type="button" class="secondary" data-testid="reload" disabled="@Busy" @onclick="ReloadAsync">Reload</button></p>
 }
 
 @code {
@@ -111,20 +115,33 @@ else
 
     private async Task LoadAsync()
     {
+        // The route may move to another payment while this load is running; an answer for a payment that is no longer
+        // the current one is dropped, so it can neither replace the page nor show its failure.
+        var id = Id;
         // Keep the page on screen while it reloads the same payment; clear it only when another payment is opened.
-        if (Id != loadedId) payment = null;
-        loadedId = Id;
+        if (id != loadedId) payment = null;
+        loadedId = id;
         refunds.Clear();
         nextRefundCursor = null;
-        payment = await Api.GetPaymentAsync(Id, Disposed);
-        await LoadRefundsAsync(null);
+        try
+        {
+            var loaded = await Api.GetPaymentAsync(id, Disposed);
+            if (id != Id) return;
+            payment = loaded;
+            await LoadRefundsAsync(id, null);
+        }
+        catch (ApiProblemException) when (id != Id)
+        {
+            // A failure of a payment that is no longer shown.
+        }
     }
 
-    private Task LoadMoreRefundsAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRefundsAsync(nextRefundCursor));
+    private Task LoadMoreRefundsAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRefundsAsync(Id, nextRefundCursor));
 
-    private async Task LoadRefundsAsync(string? cursor)
+    private async Task LoadRefundsAsync(Guid id, string? cursor)
     {
-        var page = await Api.ListRefundsAsync(Id, cursor, Disposed);
+        var page = await Api.ListRefundsAsync(id, cursor, Disposed);
+        if (id != Id) return;
         refunds.AddRange(page.Items);
         nextRefundCursor = page.NextCursor;
     }

@@ -19,6 +19,15 @@ public class MoneyFormatterTests
     public void Minor_units_are_shown_in_major_units_with_the_currency_code(long minor, string currency, string expected) =>
         MoneyFormatter.Format(minor, currency).ShouldBe(expected);
 
+    [Theory]
+    [InlineData(0L, "0.00")]
+    [InlineData(5L, "0.05")]
+    [InlineData(123450L, "1234.50")]
+    [InlineData(-5L, "-0.05")]
+    [InlineData(long.MinValue, "-92233720368547758.08")]
+    public void Minor_units_can_be_shown_in_major_units_without_a_currency(long minor, string expected) =>
+        MoneyFormatter.FormatMajor(minor).ShouldBe(expected);
+
     [Fact]
     public void Formatting_does_not_depend_on_the_current_culture()
     {

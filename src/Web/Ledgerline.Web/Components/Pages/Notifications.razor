@@ -1,0 +1,75 @@
+@page "/notifications"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Notifications</PageTitle>
+
+<h1>Notifications</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (!loaded)
+{
+    @if (Problem is null)
+    {
+        <p>Loading notifications...</p>
+    }
+}
+else if (notifications.Count == 0)
+{
+    <p data-testid="no-notifications">No notifications yet.</p>
+}
+else
+{
+    <table>
+        <thead>
+            <tr><th>Created</th><th>Template</th><th>Status</th><th>Subject</th><th>Sent</th><th>Payment</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var notification in notifications)
+            {
+                <tr data-testid="notification" data-notification-id="@notification.Id">
+                    <td data-testid="notification-created">@TimeFormatter.Format(notification.CreatedAt)</td>
+                    <td data-testid="notification-template">@notification.Template</td>
+                    <td><span class="@StatusStyle.Badge(notification.Status)" data-testid="notification-status">@notification.Status</span></td>
+                    <td data-testid="notification-subject">@notification.Subject</td>
+                    <td data-testid="notification-sent">@(notification.SentAt is { } sent ? TimeFormatter.Format(sent) : "")</td>
+                    <td>
+                        @if (notification.PaymentId is { } paymentId)
+                        {
+                            <a href="payments/@paymentId" data-testid="notification-payment">Details</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (nextCursor is not null)
+{
+    <button type="button" class="secondary" data-testid="load-more" disabled="@Busy" @onclick="LoadMoreAsync">Load more</button>
+}
+
+@code {
+    private readonly List<Notification> notifications = [];
+    private string? nextCursor;
+    private bool loaded;
+
+    protected override Task OnInitializedAsync() => GuardAsync(async () =>
+    {
+        await LoadPageAsync(null);
+        loaded = true;
+    });
+
+    private Task LoadMoreAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadPageAsync(nextCursor));
+
+    // Shown as the API returns them (newest first), with the API's cursor. Only what the API sends is rendered.
+    private async Task LoadPageAsync(string? cursor)
+    {
+        var page = await Api.ListNotificationsAsync(cursor, Disposed);
+        notifications.AddRange(page.Items);
+        nextCursor = page.NextCursor;
+    }
+}

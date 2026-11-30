@@ -25,7 +25,7 @@ else
 {
     <table>
         <thead>
-            <tr><th>Id</th><th>Type</th><th>Currency</th><th>Status</th><th>Balance</th><th>Held</th></tr>
+            <tr><th>Id</th><th>Type</th><th>Currency</th><th>Status</th><th class="num">Balance</th><th class="num">Held</th></tr>
         </thead>
         <tbody>
             @foreach (var account in accounts)
@@ -34,9 +34,9 @@ else
                     <td data-testid="wallet-id">@account.Id</td>
                     <td data-testid="wallet-type">@account.Type</td>
                     <td>@account.Currency</td>
-                    <td>@account.Status</td>
-                    <td data-testid="wallet-balance">@MoneyFormatter.Format(account.BalanceMinor, account.Currency)</td>
-                    <td data-testid="wallet-held">@MoneyFormatter.Format(account.HeldMinor, account.Currency)</td>
+                    <td><span class="@StatusStyle.Badge(account.Status)">@account.Status</span></td>
+                    <td class="num" data-testid="wallet-balance">@MoneyFormatter.Format(account.BalanceMinor, account.Currency)</td>
+                    <td class="num" data-testid="wallet-held">@MoneyFormatter.Format(account.HeldMinor, account.Currency)</td>
                 </tr>
             }
         </tbody>

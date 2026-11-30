@@ -1,0 +1,134 @@
+@page "/admin/risk-rules"
+@* The role check is cosmetic: the gateway and the Risk service enforce the admin role. *@
+@attribute [Authorize(Roles = "admin")]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Risk rules</PageTitle>
+
+<h1>Risk rules</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (rules is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading rules...</p>
+    }
+}
+else
+{
+    <table>
+        <thead>
+            <tr><th>Code</th><th>Currency</th><th>Parameters</th><th>Enabled</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var rule in rules)
+            {
+                <tr data-testid="rule-row" data-rule-id="@rule.Id">
+                    <td data-testid="rule-code">@rule.Code</td>
+                    <td>@rule.Currency</td>
+                    <td data-testid="rule-parameters">@Describe(rule)</td>
+                    <td data-testid="rule-enabled">@(rule.Enabled ? "Yes" : "No")</td>
+                    <td><button type="button" class="secondary" data-testid="rule-edit" disabled="@Busy" @onclick="() => Edit(rule)">Edit</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (editing is not null)
+{
+    <h2>Edit @editing.Code @editing.Currency</h2>
+    @* Each rule code has its own parameters: only the ones that apply are shown, and only those are sent. The API validates the values. *@
+    <form @key="editing.Id" data-testid="rule-form" @onsubmit="SaveAsync">
+        @if (IsVelocity(editing))
+        {
+            <div class="form-row">
+                <label>Maximum evaluations <input type="text" name="max-count" inputmode="numeric" autocomplete="off" @bind="maxCountText" /></label>
+            </div>
+            <div class="form-row">
+                <label>Window in seconds <input type="text" name="window-seconds" inputmode="numeric" autocomplete="off" @bind="windowSecondsText" /></label>
+            </div>
+        }
+        else
+        {
+            <div class="form-row">
+                <label>Threshold (@editing.Currency) <AmountInput @bind-Value="threshold" Name="threshold" /></label>
+            </div>
+        }
+        <div class="form-row">
+            <label class="inline"><input type="checkbox" name="enabled" @bind="enabled" /> Enabled</label>
+        </div>
+        @if (ruleError is not null)
+        {
+            <p class="problem" data-testid="rule-error">@ruleError</p>
+        }
+        <button type="submit" data-testid="rule-save" disabled="@Busy">Save</button>
+        <button type="button" class="secondary" data-testid="rule-cancel" disabled="@Busy" @onclick="Cancel">Cancel</button>
+    </form>
+}
+
+@code {
+    private IReadOnlyList<RiskRule>? rules;
+    private RiskRule? editing;
+    private long? threshold;
+    private string maxCountText = "";
+    private string windowSecondsText = "";
+    private bool enabled;
+    private string? ruleError;
+
+    protected override Task OnInitializedAsync() => GuardAsync(async () => rules = await Api.ListRiskRulesAsync(Disposed));
+
+    // The velocity rule has a count and a window; every other code has a threshold (docs/specs/risk.md section 2).
+    private static bool IsVelocity(RiskRule rule) => rule.Code == "VelocityLimit";
+
+    private static string Describe(RiskRule rule) => IsVelocity(rule)
+        ? $"At most {rule.MaxCount} in {rule.WindowSeconds} s"
+        : rule.ThresholdMinor is { } minor ? $"Threshold {MoneyFormatter.Format(minor, rule.Currency ?? "")}".TrimEnd() : "";
+
+    private void Edit(RiskRule rule)
+    {
+        editing = rule;
+        ruleError = null;
+        threshold = rule.ThresholdMinor;
+        maxCountText = rule.MaxCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        windowSecondsText = rule.WindowSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        enabled = rule.Enabled;
+    }
+
+    private void Cancel()
+    {
+        editing = null;
+        ruleError = null;
+    }
+
+    private Task SaveAsync()
+    {
+        if (editing is not { } rule || Busy) return Task.CompletedTask;
+        RiskRuleUpdate? update = null;
+        ruleError = null;
+        if (IsVelocity(rule))
+        {
+            // Only "the text parses" is checked here; whether the numbers are allowed is the API's answer.
+            if (TryReadCount(maxCountText, out var count) && TryReadCount(windowSecondsText, out var window)) update = RiskRuleUpdate.ForVelocity(count, window, enabled);
+            else ruleError = "Enter the maximum and the window as whole numbers.";
+        }
+        else
+        {
+            if (threshold is { } minor) update = RiskRuleUpdate.ForThreshold(minor, enabled);
+            else ruleError = "Enter the threshold as an amount such as 12.50: digits, a dot and at most two decimals.";
+        }
+        if (update is null) return Task.CompletedTask;
+        return GuardAsync(async () =>
+        {
+            var saved = await Api.UpdateRiskRuleAsync(rule.Id, update, Disposed);
+            rules = [.. rules!.Select(candidate => candidate.Id == saved.Id ? saved : candidate)];
+            editing = null;
+        });
+    }
+
+    private static bool TryReadCount(string text, out int value) =>
+        int.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out value);
+}

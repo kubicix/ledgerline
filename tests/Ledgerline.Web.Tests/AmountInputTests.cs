@@ -102,4 +102,33 @@ public class AmountInputTests
         reported.ShouldBeNull();
         input.Find("input").ClassList.ShouldNotContain("invalid");
     }
+
+    [Theory]
+    [InlineData(123450L, "1234.50")]
+    [InlineData(5L, "0.05")]
+    [InlineData(0L, "0.00")]
+    public void A_value_given_to_the_input_is_shown_as_major_units_and_can_be_edited(long minor, string text)
+    {
+        long? reported = -1;
+        using var context = new BunitContext();
+        var input = context.Render<AmountInput>(parameters => parameters
+            .Add(component => component.Value, minor)
+            .Add(component => component.ValueChanged, (long? value) => reported = value));
+
+        input.Find("input").GetAttribute("value").ShouldBe(text);
+        AmountParser.TryParse(text, out var parsed).ShouldBeTrue();
+        parsed.ShouldBe(minor);
+        input.Find("input").Change("7");
+        reported.ShouldBe(700);
+    }
+
+    [Fact]
+    public void Without_a_value_the_input_starts_empty()
+    {
+        using var context = new BunitContext();
+
+        var input = context.Render<AmountInput>();
+
+        (input.Find("input").GetAttribute("value") ?? "").ShouldBeEmpty();
+    }
 }

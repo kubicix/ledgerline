@@ -158,6 +158,57 @@ public class PaymentDetailPageTests
     }
 
     [Fact]
+    public void A_first_load_that_fails_shows_the_problem_and_a_Reload_button_that_loads_the_payment()
+    {
+        var gateway = new StubGateway()
+            .OnGet(PaymentPath, Status(HttpStatusCode.BadGateway), Json(HttpStatusCode.OK, MerchantPaymentJson(PaymentId, "Captured", 10000, 10000)))
+            .OnGet(RefundsPath, Json(HttpStatusCode.OK, PageJson(null)));
+        using var context = CreateContext(gateway, "/payments/" + PaymentId);
+        var page = Render(context);
+        page.WaitForAssertion(() => page.Find("[data-testid='problem']"));
+        page.FindAll("[data-testid='detail-status']").ShouldBeEmpty();
+
+        page.Find("button[data-testid='reload']").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid='detail-status']").TextContent.ShouldBe("Captured"));
+        page.FindAll("[data-testid='problem']").ShouldBeEmpty();
+        page.Find("button[data-testid='reload']");
+        gateway.To(HttpMethod.Get, PaymentPath).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_late_answer_for_the_previous_payment_does_not_replace_the_one_now_shown()
+    {
+        var otherId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e51";
+        var otherPath = "/api/payments/" + otherId;
+        var release = new TaskCompletionSource();
+        var gateway = new StubGateway()
+            .OnGet(PaymentPath, Json(HttpStatusCode.OK, MerchantPaymentJson(PaymentId, "Authorized")))
+            .Hold(HttpMethod.Get, PaymentPath, release.Task)
+            .OnGet(RefundsPath, Json(HttpStatusCode.OK, PageJson(null, RefundJson(RefundId, PaymentId, 2500, "Completed"))))
+            .OnGet(otherPath, Json(HttpStatusCode.OK, MerchantPaymentJson(otherId, "Voided")))
+            .OnGet(otherPath + "/refunds", Json(HttpStatusCode.OK, PageJson(null)));
+        using var context = CreateContext(gateway, "/payments/" + PaymentId);
+        var page = Render(context);
+        page.WaitForAssertion(() => gateway.To(HttpMethod.Get, PaymentPath).Count.ShouldBe(1));
+
+        // The route moves to another payment while the first one is still loading, and that one finishes first.
+        page.Render(parameters => parameters.Add(component => component.Id, Guid.Parse(otherId)));
+        page.WaitForAssertion(() => page.Find("[data-testid='no-refunds']"));
+        page.Find("[data-testid='detail-id']").TextContent.ShouldBe(otherId);
+        var rendersBefore = page.RenderCount;
+        release.SetResult();
+        // The late answer ends the first load, which re-renders the page; by then it must have changed nothing.
+        page.WaitForAssertion(() => page.RenderCount.ShouldBeGreaterThan(rendersBefore));
+
+        page.Find("[data-testid='detail-id']").TextContent.ShouldBe(otherId);
+        page.Find("[data-testid='detail-status']").TextContent.ShouldBe("Voided");
+        page.FindAll("[data-testid='refund-row']").ShouldBeEmpty();
+        page.FindAll("[data-testid='problem']").ShouldBeEmpty();
+        gateway.To(HttpMethod.Get, RefundsPath).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Detail_with_an_ended_session_sends_the_browser_to_login()
     {
         var gateway = new StubGateway();

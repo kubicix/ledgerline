@@ -265,6 +265,66 @@ public class MerchantPaymentsPageTests
     }
 
     [Fact]
+    public void A_capture_refused_because_the_payment_moved_on_elsewhere_shows_the_problem_and_the_real_state()
+    {
+        var id = Id(1);
+        var gateway = Gateway(MerchantPaymentJson(id, "Authorized", 10000))
+            .OnPost(PaymentPath(id) + "/capture", Problem(HttpStatusCode.Conflict,
+                """{"type":"urn:ledgerline:problem:invalid-state","title":"Invalid state","status":409,"detail":"The payment is not authorized."}"""))
+            .OnGet(PaymentPath(id), Json(HttpStatusCode.OK, MerchantPaymentJson(id, "Voided", 10000)));
+        using var context = CreateContext(gateway, "/merchant/payments", time: new ManualTimeProvider());
+        var page = context.Render<MerchantPayments>();
+        page.WaitForAssertion(() => page.Find("button[data-testid='capture-full']"));
+
+        page.Find("button[data-testid='capture-full']").Click();
+
+        page.WaitForAssertion(() => RowStatus(page, id).ShouldBe("Voided"));
+        page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Invalid state");
+        page.Find("[data-testid='problem-detail']").TextContent.ShouldBe("The payment is not authorized.");
+        page.FindAll("button[data-testid='capture-full']").ShouldBeEmpty();
+        page.FindAll("button[data-testid='void']").ShouldBeEmpty();
+        gateway.To(HttpMethod.Get, PaymentPath(id)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void A_refund_refused_because_the_payment_changed_reads_the_payment_again_once()
+    {
+        var id = Id(1);
+        var gateway = Gateway(MerchantPaymentJson(id, "Captured", 10000, capturedMinor: 10000))
+            .OnPost(PaymentPath(id) + "/refunds", Problem(HttpStatusCode.Conflict,
+                """{"type":"urn:ledgerline:problem:invalid-state","title":"Invalid state","status":409,"detail":"Refund exceeds the remaining captured amount, including pending refunds."}"""))
+            .OnGet(PaymentPath(id), Json(HttpStatusCode.OK, MerchantPaymentJson(id, "Captured", 10000, capturedMinor: 10000, refundedMinor: 10000)));
+        using var context = CreateContext(gateway, "/merchant/payments", time: new ManualTimeProvider());
+        var page = context.Render<MerchantPayments>();
+        page.WaitForAssertion(() => page.Find("button[data-testid='refund']"));
+
+        page.Find("input[name='refund-amount']").Change("50");
+        page.Find("button[data-testid='refund']").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid='row-refunded']").TextContent.ShouldBe("100.00 TRY"));
+        page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Invalid state");
+        page.FindAll("button[data-testid='refund']").ShouldBeEmpty();
+        gateway.To(HttpMethod.Get, PaymentPath(id)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void A_retryable_failure_of_an_action_does_not_read_the_payment_again()
+    {
+        var id = Id(1);
+        var gateway = Gateway(MerchantPaymentJson(id, "Authorized", 10000))
+            .OnPost(PaymentPath(id) + "/void", Status(HttpStatusCode.ServiceUnavailable));
+        using var context = CreateContext(gateway, "/merchant/payments", time: new ManualTimeProvider());
+        var page = context.Render<MerchantPayments>();
+        page.WaitForAssertion(() => page.Find("button[data-testid='void']"));
+
+        page.Find("button[data-testid='void']").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-testid='problem']"));
+        RowStatus(page, id).ShouldBe("Authorized");
+        gateway.To(HttpMethod.Get, PaymentPath(id)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Refund_shows_the_problem_the_api_gives_when_it_refuses()
     {
         var id = Id(1);
