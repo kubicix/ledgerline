@@ -9,6 +9,10 @@ namespace Ledgerline.Web.Auth;
 /// - Ended sessions (logout, failed refresh) are remembered in memory only. A restart forgets them, so the cookie of a
 ///   logged-out session could re-seed until its access token expires; Keycloak has already ended that session, so the
 ///   refresh after that fails.
+/// - Ended sessions are kept for the life of the process; the growth is bounded by the number of logouts and failed
+///   refreshes, which is acceptable for the demo. A new sign-in with the same Keycloak sid clears the mark.
+/// - The cookie keeps the tokens from sign-in and a refresh does not rewrite it, so after a restart the re-seed may post
+///   an already rotated refresh token and the user then logs in again.
 /// </summary>
 public sealed class InMemoryTokenStore : ITokenStore
 {
@@ -20,7 +24,8 @@ public sealed class InMemoryTokenStore : ITokenStore
     {
         lock (gate)
         {
-            if (!ended.Contains(sessionId)) this.tokens[sessionId] = tokens;
+            this.tokens[sessionId] = tokens;
+            ended.Remove(sessionId);
         }
     }
 
@@ -29,6 +34,16 @@ public sealed class InMemoryTokenStore : ITokenStore
         lock (gate)
         {
             return !ended.Contains(sessionId) && this.tokens.TryAdd(sessionId, tokens);
+        }
+    }
+
+    public bool TryReplace(string sessionId, UserTokens expected, UserTokens refreshed)
+    {
+        lock (gate)
+        {
+            if (ended.Contains(sessionId) || !tokens.TryGetValue(sessionId, out var current) || current != expected) return false;
+            tokens[sessionId] = refreshed;
+            return true;
         }
     }
 

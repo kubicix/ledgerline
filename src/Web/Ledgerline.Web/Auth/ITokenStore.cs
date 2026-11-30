@@ -8,7 +8,10 @@ namespace Ledgerline.Web.Auth;
 /// </summary>
 public interface ITokenStore
 {
-    /// <summary>Stores the tokens of a sign-in or of a refresh. Does nothing for a session that was ended.</summary>
+    /// <summary>
+    /// The sign-in write: always stores and clears an ended mark. Keycloak's sid names the SSO session, so a new login can
+    /// carry the sid of a session that was ended here. Only the OIDC sign-in calls it.
+    /// </summary>
     [SuppressMessage("Naming", "CA1716", Justification = "The token seam names this member Set; the store is only implemented in C#.")]
     void Set(string sessionId, UserTokens tokens);
 
@@ -17,6 +20,13 @@ public interface ITokenStore
     /// from the auth cookie after a restart.
     /// </summary>
     bool TrySeed(string sessionId, UserTokens tokens);
+
+    /// <summary>
+    /// The refresh write, a compare-and-set: stores <paramref name="refreshed"/> only while the session's entry is still
+    /// <paramref name="expected"/> (the tokens the refresh started from). Returns false when the entry is gone (logout),
+    /// was replaced by a new sign-in, or the session was ended.
+    /// </summary>
+    bool TryReplace(string sessionId, UserTokens expected, UserTokens refreshed);
 
     bool TryGet(string sessionId, [MaybeNullWhen(false)] out UserTokens tokens);
 

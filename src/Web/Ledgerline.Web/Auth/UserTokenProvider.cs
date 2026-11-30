@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
@@ -48,15 +47,16 @@ public sealed partial class UserTokenProvider(
             // Another caller may have refreshed, or failed to, while this one waited.
             if (!store.TryGet(sessionId, out var tokens)) return null;
             if (IsUsable(tokens)) return tokens.AccessToken;
-            using var timeout = new CancellationTokenSource(RefreshTimeout);
+            using var timeout = new CancellationTokenSource(RefreshTimeout, time);
             var refreshed = tokens.RefreshToken is null ? null : await RefreshAsync(tokens.RefreshToken, timeout.Token);
             if (refreshed is null)
             {
                 store.Remove(sessionId);
                 return null;
             }
-            store.Set(sessionId, refreshed);
-            return refreshed.AccessToken;
+            if (store.TryReplace(sessionId, tokens, refreshed)) return refreshed.AccessToken;
+            // A logout or a new sign-in landed during the refresh: never hand out tokens the store refused.
+            return store.TryGet(sessionId, out var current) && IsUsable(current) ? current.AccessToken : null;
         }
         finally
         {
@@ -87,7 +87,8 @@ public sealed partial class UserTokenProvider(
             if (string.IsNullOrEmpty(body?.AccessToken)) return null;
             return new UserTokens(body.AccessToken, body.RefreshToken ?? refreshToken, time.GetUtcNow().AddSeconds(body.ExpiresIn));
         }
-        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException or OperationCanceledException)
+        // Any failure is a failed refresh, so a refresh whose caller stopped waiting never leaves a faulted task behind.
+        catch (Exception error)
         {
             LogRefreshFailed(logger, error.GetType().Name);
             return null;

@@ -44,12 +44,40 @@ public class InMemoryTokenStoreTests
     }
 
     [Fact]
-    public void Set_after_Remove_does_not_revive_an_ended_session()
+    public void Sign_in_Set_after_Remove_makes_the_session_usable_again()
     {
         var store = new InMemoryTokenStore();
+        store.Set(Session, FromCookie);
         store.Remove(Session);
 
         store.Set(Session, Fresh);
+
+        store.TryGet(Session, out var stored).ShouldBeTrue();
+        stored.ShouldBe(Fresh);
+        store.TrySeed(Session, FromCookie).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TryReplace_stores_the_refresh_only_over_the_expected_tokens()
+    {
+        var store = new InMemoryTokenStore();
+        store.Set(Session, FromCookie);
+
+        store.TryReplace(Session, FromCookie, Fresh).ShouldBeTrue();
+        store.TryReplace(Session, FromCookie, new UserTokens("access-9", "refresh-9", DateTimeOffset.UnixEpoch)).ShouldBeFalse();
+
+        store.TryGet(Session, out var stored).ShouldBeTrue();
+        stored.ShouldBe(Fresh);
+    }
+
+    [Fact]
+    public void TryReplace_after_Remove_is_refused()
+    {
+        var store = new InMemoryTokenStore();
+        store.Set(Session, FromCookie);
+        store.Remove(Session);
+
+        store.TryReplace(Session, FromCookie, Fresh).ShouldBeFalse();
 
         store.TryGet(Session, out _).ShouldBeFalse();
     }

@@ -131,7 +131,106 @@ public class UserTokenProviderTests
         store.TryGet(Session, out _).ShouldBeFalse();
     }
 
-    private static UserTokenProvider CreateProvider(ITokenStore store, StubTokenEndpoint endpoint)
+    [Fact]
+    public async Task Sign_in_after_logout_with_the_same_sid_is_usable()
+    {
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now.AddMinutes(5)));
+        store.Remove(Session);
+
+        store.Set(Session, new UserTokens("access-2", "refresh-2", Now.AddMinutes(5)));
+
+        (await CreateProvider(store, new StubTokenEndpoint()).GetAccessTokenAsync(Session, CancellationToken.None)).ShouldBe("access-2");
+    }
+
+    [Fact]
+    public async Task Sign_in_after_a_failed_refresh_with_the_same_sid_is_usable()
+    {
+        var endpoint = new StubTokenEndpoint(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now));
+        var provider = CreateProvider(store, endpoint);
+        (await provider.GetAccessTokenAsync(Session, CancellationToken.None)).ShouldBeNull();
+
+        store.Set(Session, new UserTokens("access-2", "refresh-2", Now.AddMinutes(5)));
+
+        (await provider.GetAccessTokenAsync(Session, CancellationToken.None)).ShouldBe("access-2");
+    }
+
+    [Fact]
+    public async Task Logout_during_a_refresh_discards_the_refreshed_tokens()
+    {
+        var (endpoint, entered, release) = GatedEndpoint();
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now));
+        var provider = CreateProvider(store, endpoint);
+
+        var calls = Enumerable.Range(0, 3).Select(_ => provider.GetAccessTokenAsync(Session, CancellationToken.None).AsTask()).ToArray();
+        await entered.Task;
+        store.Remove(Session);
+        release.SetResult();
+
+        (await Task.WhenAll(calls)).ShouldAllBe(token => token == null);
+        store.TryGet(Session, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Sign_in_during_a_refresh_keeps_the_sign_in_tokens()
+    {
+        var (endpoint, entered, release) = GatedEndpoint();
+        var store = new InMemoryTokenStore();
+        store.Set(Session, new UserTokens("access-1", "refresh-1", Now));
+        var provider = CreateProvider(store, endpoint);
+        var signIn = new UserTokens("access-3", "refresh-3", Now.AddMinutes(5));
+
+        var call = provider.GetAccessTokenAsync(Session, CancellationToken.None).AsTask();
+        await entered.Task;
+        store.Set(Session, signIn);
+        release.SetResult();
+
+        (await call).ShouldBe("access-3");
+        store.TryGet(Session, out var stored).ShouldBeTrue();
+        stored.ShouldBe(signIn);
+    }
+
+    [Fact]
+    public async Task Refresh_that_times_out_returns_null_and_ends_the_session()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new StubTokenEndpoint(async cancellationToken =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Unreachable.");
+        });
+        var store = new InMemoryTokenStore();
+        var cookieTokens = new UserTokens("access-1", "refresh-1", Now);
+        store.Set(Session, cookieTokens);
+        var time = new ManualTime(Now);
+
+        var call = CreateProvider(store, endpoint, time).GetAccessTokenAsync(Session, CancellationToken.None).AsTask();
+        await entered.Task;
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        (await call).ShouldBeNull();
+        store.TryGet(Session, out _).ShouldBeFalse();
+        store.TrySeed(Session, cookieTokens).ShouldBeFalse();
+    }
+
+    private static (StubTokenEndpoint Endpoint, TaskCompletionSource Entered, TaskCompletionSource Release) GatedEndpoint()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new StubTokenEndpoint(async _ =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            return Json("""{"access_token":"access-2","refresh_token":"refresh-2","expires_in":300}""");
+        });
+        return (endpoint, entered, release);
+    }
+
+    private static UserTokenProvider CreateProvider(ITokenStore store, StubTokenEndpoint endpoint, ManualTime? time = null)
     {
         var services = new ServiceCollection();
         services.AddAuthentication().AddOpenIdConnect(options =>
@@ -141,16 +240,61 @@ public class UserTokenProviderTests
         });
         services.AddHttpClient(UserTokenProvider.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => endpoint);
         var provider = services.BuildServiceProvider();
-        return new UserTokenProvider(store, new FixedTime(Now), provider.GetRequiredService<IHttpClientFactory>(),
+        return new UserTokenProvider(store, time ?? new ManualTime(Now), provider.GetRequiredService<IHttpClientFactory>(),
             provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>(), NullLogger<UserTokenProvider>.Instance);
     }
 
     private static HttpResponseMessage Json(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
 
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    /// <summary>Time stands still until <see cref="Advance"/>; timers fire only when advanced past their due time.</summary>
+    private sealed class ManualTime(DateTimeOffset start) : TimeProvider
     {
+        private readonly List<ManualTimer> timers = [];
+        private DateTimeOffset now = start;
+
         public override DateTimeOffset GetUtcNow() => now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ManualTimer(this, callback, state);
+            timer.Change(dueTime, period);
+            lock (timers) timers.Add(timer);
+            return timer;
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            now += by;
+            ManualTimer[] due;
+            lock (timers) due = timers.Where(timer => timer.Due <= now).ToArray();
+            foreach (var timer in due) timer.Fire();
+        }
+
+        private sealed class ManualTimer(ManualTime owner, TimerCallback callback, object? state) : ITimer
+        {
+            public DateTimeOffset Due { get; private set; } = DateTimeOffset.MaxValue;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : owner.now + dueTime;
+                return true;
+            }
+
+            public void Fire()
+            {
+                Due = DateTimeOffset.MaxValue;
+                callback(state);
+            }
+
+            public void Dispose() => Due = DateTimeOffset.MaxValue;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class StubTokenEndpoint(Func<CancellationToken, Task<HttpResponseMessage>>? respond = null) : HttpMessageHandler
