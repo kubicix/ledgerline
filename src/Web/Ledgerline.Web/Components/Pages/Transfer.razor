@@ -7,24 +7,10 @@
 
 <h1>Transfer</h1>
 
-<ProblemAlert Problem="Problem" />
-
-@if (Wallets is null)
-{
-    @if (Problem is null)
-    {
-        <p>Loading wallets...</p>
-    }
-}
-else if (Wallets.Count == 0)
-{
-    <p data-testid="no-wallets">You have no wallets yet. Open one on the <a href="wallets">Wallets</a> page.</p>
-}
-else
-{
+<PaymentFlow Wallets="Wallets" Problem="Problem" Payment="Payment" TimedOut="TimedOut" CanRefresh="CanRefresh" OnRefresh="RefreshAsync">
     @* The API has no way to look up another user's wallet, so the destination is the wallet id as text (the Wallets page shows ids). *@
     <form @onsubmit="TransferAsync">
-        <label>From <WalletPicker Wallets="Wallets" @bind-Value="WalletId" /></label>
+        <label>From <WalletPicker Wallets="Wallets!" @bind-Value="WalletId" /></label>
         <label>To (wallet id) <input type="text" name="destination" autocomplete="off" size="40" @bind="destination" /></label>
         <label>Amount <AmountInput @bind-Value="Amount" /></label>
         <button type="submit" disabled="@Busy">Transfer</button>
@@ -37,16 +23,7 @@ else
     {
         <p class="problem" data-testid="amount-error">@AmountError</p>
     }
-}
-
-@if (Payment is not null)
-{
-    <PaymentStatus Payment="Payment" TimedOut="TimedOut" />
-    @if (CanRefresh)
-    {
-        <button type="button" data-testid="refresh" @onclick="RefreshAsync">Refresh</button>
-    }
-}
+</PaymentFlow>
 
 @code {
     private readonly IdempotentAction transfer = new();

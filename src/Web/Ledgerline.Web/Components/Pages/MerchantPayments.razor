@@ -1,0 +1,97 @@
+@page "/merchant/payments"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Merchant payments</PageTitle>
+
+<h1>Merchant payments</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (wallets is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading wallets...</p>
+    }
+}
+else if (wallets.Count == 0)
+{
+    <p data-testid="no-wallets">You have no merchant wallets yet. Open one on the <a href="wallets">Wallets</a> page.</p>
+}
+else
+{
+    <h2>Payment links</h2>
+    <p>Share a link with a customer: it opens the pay page with your wallet filled in.</p>
+    <ul>
+        @foreach (var wallet in wallets)
+        {
+            var link = "pay?merchant=" + wallet.Id;
+            <li>@wallet.Currency <a href="@link" data-testid="payment-link">@Navigation.ToAbsoluteUri(link)</a></li>
+        }
+    </ul>
+
+    <label>Wallet <WalletPicker Wallets="wallets" Value="walletId" ValueChanged="SelectAsync" /></label>
+
+    @if (payments.Count == 0)
+    {
+        @if (!Busy && Problem is null)
+        {
+            <p data-testid="no-payments">No payments yet.</p>
+        }
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Payment</th><th>Status</th><th>Amount</th><th>Captured</th><th>Refunded</th><th>Created</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var payment in payments)
+                {
+                    <MerchantPaymentRow @key="payment.Id" Listed="payment" />
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (nextCursor is not null)
+    {
+        <button type="button" data-testid="load-more" disabled="@Busy" @onclick="LoadMoreAsync">Load more</button>
+    }
+}
+
+@code {
+    private IReadOnlyList<Account>? wallets;
+    private readonly List<Payment> payments = [];
+    private Guid walletId;
+    private string? nextCursor;
+
+    protected override Task OnInitializedAsync() => GuardAsync(async () =>
+    {
+        // Only merchant wallets receive payments. This only chooses what to offer; the API checks ownership and role.
+        wallets = [.. (await Api.ListAccountsAsync(Disposed)).Where(account => account.Type == "MerchantWallet")];
+        if (wallets.Count == 0) return;
+        walletId = wallets[0].Id;
+        await LoadPageAsync(null);
+    });
+
+    private Task SelectAsync(Guid id) => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        walletId = id;
+        payments.Clear();
+        nextCursor = null;
+        await LoadPageAsync(null);
+    });
+
+    private Task LoadMoreAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadPageAsync(nextCursor));
+
+    // The page is shown as the API returns it: no sorting, no filtering.
+    private async Task LoadPageAsync(string? cursor)
+    {
+        var page = await Api.ListPaymentsAsync(walletId, cursor, Disposed);
+        payments.AddRange(page.Items);
+        nextCursor = page.NextCursor;
+    }
+}

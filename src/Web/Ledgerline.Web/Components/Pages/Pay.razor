@@ -1,0 +1,60 @@
+@page "/pay"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits PaymentPageBase
+
+<PageTitle>Pay a merchant</PageTitle>
+
+<h1>Pay a merchant</h1>
+
+<PaymentFlow Wallets="Wallets" Problem="Problem" Payment="Payment" TimedOut="TimedOut" CanRefresh="CanRefresh" OnRefresh="RefreshAsync">
+    <ChildContent>
+        @* The API has no way to look up a merchant, so the merchant is the wallet id as text. A payment link from the merchant page fills it. *@
+        <form @onsubmit="PayAsync">
+            <label>From <WalletPicker Wallets="Wallets!" @bind-Value="WalletId" /></label>
+            <label>Merchant wallet id <input type="text" name="merchant" autocomplete="off" size="40" @bind="merchant" /></label>
+            <label>Amount <AmountInput @bind-Value="Amount" /></label>
+            <button type="submit" disabled="@Busy">Pay</button>
+        </form>
+        @if (merchantError is not null)
+        {
+            <p class="problem" data-testid="merchant-error">@merchantError</p>
+        }
+        @if (AmountError is not null)
+        {
+            <p class="problem" data-testid="amount-error">@AmountError</p>
+        }
+    </ChildContent>
+    <AfterStatus>
+        <p><a href="payments/@Payment!.Id" data-testid="payment-detail-link">Payment details</a></p>
+    </AfterStatus>
+</PaymentFlow>
+
+@code {
+    private readonly IdempotentAction pay = new();
+    private string merchant = "";
+    private string? merchantError;
+
+    /// <summary>A merchant wallet id from a payment link (<c>/pay?merchant=...</c>). A value that is not a wallet id is ignored.</summary>
+    [SupplyParameterFromQuery(Name = "merchant")]
+    public string? MerchantFromLink { get; set; }
+
+    // A manual-capture payment rests at Authorized until the merchant captures or voids it; that is where this page stops.
+    protected override IReadOnlyCollection<string>? AlsoStopAt { get; } = ["Authorized"];
+
+    protected override Task OnInitializedAsync()
+    {
+        if (Guid.TryParse(MerchantFromLink, out var linked)) merchant = linked.ToString();
+        return base.OnInitializedAsync();
+    }
+
+    private Task PayAsync()
+    {
+        // An id that is not a GUID cannot be sent as one; whether the wallet exists is for the API.
+        var merchantRead = Guid.TryParse(merchant, out var merchantId);
+        merchantError = merchantRead ? null : "Enter the merchant wallet id, for example 0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e80.";
+        if (!TryReadForm(out var wallet, out var amount) || !merchantRead) return Task.CompletedTask;
+        var request = new CreatePaymentRequest(wallet.Id, merchantId, amount, wallet.Currency, "Manual");
+        return SendAsync(pay, (key, ct) => Api.CreatePaymentAsync(request, key, ct));
+    }
+}

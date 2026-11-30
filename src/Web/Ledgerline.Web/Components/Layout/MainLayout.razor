@@ -7,6 +7,12 @@
             <a href="wallets">Wallets</a>
             <a href="topup">Top up</a>
             <a href="transfer">Transfer</a>
+            <a href="pay">Pay</a>
+            @* Cosmetic: the gateway and the services enforce the role. *@
+            @if (context.User.IsInRole("merchant"))
+            {
+                <a href="merchant/payments">Merchant payments</a>
+            }
             <span>@context.User.Identity?.Name</span>
             <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
                 <AntiforgeryToken />

@@ -138,6 +138,35 @@ public partial class TopUpPageTests
     }
 
     [Fact]
+    public void TopUp_with_a_reused_key_shows_the_422_problem_and_the_next_submit_sends_a_new_key()
+    {
+        var gateway = new StubGateway()
+            .OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "[" + StubGateway.AccountJson(WalletId, "TRY", 0) + "]"))
+            .OnPost("/api/topups",
+                StubGateway.Problem(HttpStatusCode.UnprocessableEntity, """
+                    {"type":"urn:ledgerline:problem:idempotency-key-reused","title":"Idempotency key reused","status":422,
+                     "detail":"The idempotency key was used for a different request."}
+                    """),
+                StubGateway.Json(HttpStatusCode.Accepted, StubGateway.PaymentJson(PaymentId, "Failed", failureReason: "Card declined.")));
+        using var context = CreateContext(gateway, "/topup", time: new ManualTimeProvider());
+        var page = context.Render<TopUp>();
+        page.WaitForAssertion(() => page.Find("select[name='wallet']"));
+        page.Find("input[name='amount']").Change("5");
+
+        page.Find("form").Submit();
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Idempotency key reused"));
+        page.Find("[data-testid='problem-detail']").TextContent.ShouldContain("different request");
+        page.FindAll("[data-testid='payment-status']").ShouldBeEmpty();
+        page.Find("form").Submit();
+        page.WaitForAssertion(() => page.Find("[data-testid='status']").TextContent.ShouldBe("Failed"));
+
+        var keys = gateway.To(HttpMethod.Post, "/api/topups").Select(request => request.IdempotencyKey).ToArray();
+        keys.Length.ShouldBe(2);
+        keys[1].ShouldNotBe(keys[0]);
+        page.FindAll("[data-testid='problem']").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task TopUp_that_is_still_processing_after_30_seconds_says_so_and_a_refresh_asks_again()
     {
         var time = new ManualTimeProvider();

@@ -39,6 +39,37 @@ public sealed class LedgerlineApi(HttpClient http, AuthenticationStateProvider a
     public Task<Payment> GetPaymentAsync(Guid paymentId, CancellationToken ct = default) =>
         SendAsync<Payment>(HttpMethod.Get, $"api/payments/{paymentId}", null, null, ct);
 
+    /// <summary><c>POST /api/payments</c>: a customer pays a merchant wallet. The payment starts <c>Processing</c>.</summary>
+    public Task<Payment> CreatePaymentAsync(CreatePaymentRequest request, string idempotencyKey, CancellationToken ct = default) =>
+        SendAsync<Payment>(HttpMethod.Post, "api/payments", request, idempotencyKey, ct);
+
+    /// <summary>
+    /// <c>POST /api/payments/{id}/capture</c>. <paramref name="amountMinor"/> null captures in full and sends no body
+    /// (the API's default); a value sends <c>{ "amountMinor" }</c> for a partial capture.
+    /// </summary>
+    public Task<Payment> CapturePaymentAsync(Guid paymentId, long? amountMinor, string idempotencyKey, CancellationToken ct = default) =>
+        SendAsync<Payment>(HttpMethod.Post, $"api/payments/{paymentId}/capture",
+            amountMinor is { } amount ? new CapturePaymentRequest(amount) : null, idempotencyKey, ct);
+
+    /// <summary><c>POST /api/payments/{id}/void</c>: releases an authorized payment. No body.</summary>
+    public Task<Payment> VoidPaymentAsync(Guid paymentId, string idempotencyKey, CancellationToken ct = default) =>
+        SendAsync<Payment>(HttpMethod.Post, $"api/payments/{paymentId}/void", null, idempotencyKey, ct);
+
+    /// <summary><c>POST /api/payments/{id}/refunds</c>: starts a refund; it is <c>Processing</c> until the bank and ledger finish.</summary>
+    public Task<Refund> CreateRefundAsync(Guid paymentId, long amountMinor, string idempotencyKey, CancellationToken ct = default) =>
+        SendAsync<Refund>(HttpMethod.Post, $"api/payments/{paymentId}/refunds", new CreateRefundRequest(amountMinor), idempotencyKey, ct);
+
+    /// <summary><c>GET /api/payments?accountId=&amp;cursor=</c>: one page of the payments of an account, newest first, as the API returns them.</summary>
+    public Task<Page<Payment>> ListPaymentsAsync(Guid accountId, string? cursor = null, CancellationToken ct = default) =>
+        SendAsync<Page<Payment>>(HttpMethod.Get, $"api/payments?accountId={accountId}{CursorQuery("&", cursor)}", null, null, ct);
+
+    /// <summary><c>GET /api/payments/{id}/refunds</c>: one page of the refunds of a payment, newest first.</summary>
+    public Task<Page<Refund>> ListRefundsAsync(Guid paymentId, string? cursor = null, CancellationToken ct = default) =>
+        SendAsync<Page<Refund>>(HttpMethod.Get, $"api/payments/{paymentId}/refunds{CursorQuery("?", cursor)}", null, null, ct);
+
+    private static string CursorQuery(string separator, string? cursor) =>
+        string.IsNullOrEmpty(cursor) ? "" : separator + "cursor=" + Uri.EscapeDataString(cursor);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey, CancellationToken ct)
     {
         var state = await authentication.GetAuthenticationStateAsync();

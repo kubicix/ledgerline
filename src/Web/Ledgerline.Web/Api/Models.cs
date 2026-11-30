@@ -24,3 +24,18 @@ public sealed record Payment(Guid Id, string Kind, string Status, long AmountMin
 
 /// <summary>One saga step of a payment: <c>RiskCheck</c>, <c>LedgerCredit</c>, ... with its outcome.</summary>
 public sealed record PaymentTimelineEntry(string Step, string Outcome, DateTimeOffset At);
+
+/// <summary>Body of <c>POST /api/payments</c> (a customer pays a merchant). <paramref name="CaptureMode"/> is <c>Manual</c> or <c>Automatic</c>.</summary>
+public sealed record CreatePaymentRequest(Guid CustomerAccountId, Guid MerchantAccountId, long AmountMinor, string Currency, string CaptureMode);
+
+/// <summary>Body of <c>POST /api/payments/{id}/capture</c> for a partial capture; a full capture sends no body.</summary>
+public sealed record CapturePaymentRequest(long AmountMinor);
+
+/// <summary>Body of <c>POST /api/payments/{id}/refunds</c>.</summary>
+public sealed record CreateRefundRequest(long AmountMinor);
+
+/// <summary>A refund of a captured payment (<c>Status</c>: <c>Processing</c>, <c>Completed</c> or <c>Failed</c>).</summary>
+public sealed record Refund(Guid Id, Guid PaymentId, long AmountMinor, string Status, string? FailureReason, DateTimeOffset CreatedAt);
+
+/// <summary>The envelope of the list endpoints: one page, newest first, and the cursor of the next page (null on the last).</summary>
+public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);

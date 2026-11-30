@@ -988,7 +988,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T04: Merchant payment pages
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T03.
 **Files:** `Components/Pages/{Pay.razor,MerchantPayments.razor,PaymentDetail.razor}` (customer pays a merchant; merchant lists payments, captures fully or partially, voids, refunds; detail shows the timeline).

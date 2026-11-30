@@ -7,23 +7,9 @@
 
 <h1>Top up</h1>
 
-<ProblemAlert Problem="Problem" />
-
-@if (Wallets is null)
-{
-    @if (Problem is null)
-    {
-        <p>Loading wallets...</p>
-    }
-}
-else if (Wallets.Count == 0)
-{
-    <p data-testid="no-wallets">You have no wallets yet. Open one on the <a href="wallets">Wallets</a> page.</p>
-}
-else
-{
+<PaymentFlow Wallets="Wallets" Problem="Problem" Payment="Payment" TimedOut="TimedOut" CanRefresh="CanRefresh" OnRefresh="RefreshAsync">
     <form @onsubmit="TopUpAsync">
-        <label>Wallet <WalletPicker Wallets="Wallets" @bind-Value="WalletId" /></label>
+        <label>Wallet <WalletPicker Wallets="Wallets!" @bind-Value="WalletId" /></label>
         <label>Amount <AmountInput @bind-Value="Amount" /></label>
         @* The bank simulator understands these three test tokens; the API requires one when the bank is enabled. *@
         <label>Card (test token)
@@ -39,16 +25,7 @@ else
     {
         <p class="problem" data-testid="amount-error">@AmountError</p>
     }
-}
-
-@if (Payment is not null)
-{
-    <PaymentStatus Payment="Payment" TimedOut="TimedOut" />
-    @if (CanRefresh)
-    {
-        <button type="button" data-testid="refresh" @onclick="RefreshAsync">Refresh</button>
-    }
-}
+</PaymentFlow>
 
 @code {
     private readonly IdempotentAction topUp = new();

@@ -1,0 +1,146 @@
+@* One row of the merchant's payment list. It shows the actions the returned status and amounts allow (display only; the API decides),
+   and after an action it follows the payment (or the refund) and replaces its own copy. One idempotency key per action kind. *@
+@inherits ApiPageBase
+@inject PaymentPoller Poller
+
+<tr data-testid="payment-row" data-payment-id="@current.Id">
+    <td><a href="payments/@current.Id" data-testid="payment-detail-link">@current.Id</a></td>
+    <td data-testid="row-status">@current.Status</td>
+    <td data-testid="row-amount">@MoneyFormatter.Format(current.AmountMinor, current.Currency)</td>
+    <td data-testid="row-captured">@MoneyFormatter.Format(current.CapturedMinor, current.Currency)</td>
+    <td data-testid="row-refunded">@MoneyFormatter.Format(current.RefundedMinor, current.Currency)</td>
+    <td>@TimeFormatter.Format(current.CreatedAt)</td>
+    <td>
+        @if (current.Status == "Authorized")
+        {
+            <div>
+                <button type="button" data-testid="capture-full" disabled="@Busy" @onclick="CaptureFullAsync">Capture full</button>
+                <AmountInput @bind-Value="captureAmount" Name="capture-amount" />
+                <button type="button" data-testid="capture-partial" disabled="@Busy" @onclick="CapturePartialAsync">Capture partial</button>
+                <button type="button" data-testid="void" disabled="@Busy" @onclick="VoidAsync">Void</button>
+            </div>
+        }
+        @if (current.Status == "Captured" && current.CapturedMinor - current.RefundedMinor > 0)
+        {
+            <div>
+                <AmountInput @bind-Value="refundAmount" Name="refund-amount" />
+                <button type="button" data-testid="refund" disabled="@Busy" @onclick="RefundAsync">Refund</button>
+            </div>
+        }
+        @if (amountError is not null)
+        {
+            <p class="problem" data-testid="row-amount-error">@amountError</p>
+        }
+        @if (!string.IsNullOrWhiteSpace(current.FailureReason))
+        {
+            <p class="problem" data-testid="row-failure-reason">Reason: @current.FailureReason</p>
+        }
+        @if (refund is not null)
+        {
+            <p data-testid="refund-result">
+                Refund of @MoneyFormatter.Format(refund.AmountMinor, current.Currency): @refund.Status
+                @if (!string.IsNullOrWhiteSpace(refund.FailureReason))
+                {
+                    <span>(@refund.FailureReason)</span>
+                }
+            </p>
+        }
+        @if (timedOut)
+        {
+            <p data-testid="row-in-progress">Still in progress. Refresh to see where it is now.</p>
+        }
+        @if (CanRefresh)
+        {
+            <button type="button" data-testid="row-refresh" @onclick="RefreshAsync">Refresh</button>
+        }
+        <ProblemAlert Problem="Problem" />
+    </td>
+</tr>
+
+@code {
+    private readonly IdempotentAction capture = new();
+    private readonly IdempotentAction capturePartial = new();
+    private readonly IdempotentAction voidPayment = new();
+    private readonly IdempotentAction refundPayment = new();
+    private Payment current = null!;
+    private Refund? refund;
+    private bool timedOut;
+    private string? amountError;
+    private long? captureAmount;
+    private long? refundAmount;
+
+    /// <summary>The payment as the list returned it. The row keeps its own copy after that and updates it after an action.</summary>
+    [Parameter, EditorRequired]
+    public Payment Listed { get; set; } = null!;
+
+    // A payment in motion (Processing, Capturing, Voiding, Compensating) changes by itself; Authorized waits for the merchant.
+    private bool InMotion => !PaymentPoller.IsFinal(current.Status) && current.Status != "Authorized";
+
+    private bool CanRefresh => !Busy && (InMotion || refund?.Status == "Processing");
+
+    protected override void OnInitialized() => current = Listed;
+
+    private Task CaptureFullAsync() => ActAsync(() => capture.RunAsync(key => Api.CapturePaymentAsync(current.Id, null, key, Disposed)));
+
+    private Task CapturePartialAsync() => captureAmount is { } amount
+        ? ActAsync(() => capturePartial.RunAsync(key => Api.CapturePaymentAsync(current.Id, amount, key, Disposed)))
+        : AmountMissing();
+
+    private Task VoidAsync() => ActAsync(() => voidPayment.RunAsync(key => Api.VoidPaymentAsync(current.Id, key, Disposed)));
+
+    private Task RefundAsync()
+    {
+        if (refundAmount is not { } amount) return AmountMissing();
+        if (Busy) return Task.CompletedTask;
+        amountError = null;
+        return GuardAsync(async () =>
+        {
+            timedOut = false;
+            refund = await refundPayment.RunAsync(key => Api.CreateRefundAsync(current.Id, amount, key, Disposed));
+            StateHasChanged();
+            await FollowRefundAsync();
+        });
+    }
+
+    private Task RefreshAsync() => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        timedOut = false;
+        current = await Api.GetPaymentAsync(current.Id, Disposed);
+        if (refund?.Status == "Processing") await FollowRefundAsync();
+        else await FollowPaymentAsync();
+    });
+
+    /// <summary>Capture and void answer with the payment already moving (Capturing, Voiding): show it, then follow it.</summary>
+    private Task ActAsync(Func<Task<Payment>> send) => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        amountError = null;
+        timedOut = false;
+        refund = null;
+        current = await send();
+        StateHasChanged();
+        await FollowPaymentAsync();
+    });
+
+    // Stops at a final status, or back at Authorized (the capture was rejected and the authorization is restored).
+    private async Task FollowPaymentAsync()
+    {
+        var result = await Poller.WaitForFinalAsync(current, ["Authorized"], Disposed);
+        current = result.Payment;
+        timedOut = result.TimedOut;
+    }
+
+    // A refund is asynchronous: follow it to its end, then read the payment again for the new refunded amount.
+    private async Task FollowRefundAsync()
+    {
+        var result = await Poller.WaitForRefundAsync(refund!, Disposed);
+        refund = result.Refund;
+        timedOut = result.TimedOut;
+        current = await Api.GetPaymentAsync(current.Id, Disposed);
+    }
+
+    private Task AmountMissing()
+    {
+        amountError = "Enter an amount such as 12.50: digits, a dot and at most two decimals.";
+        return Task.CompletedTask;
+    }
+}

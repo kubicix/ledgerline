@@ -1,0 +1,56 @@
+@* The frame the top-up, transfer and pay pages share: the problem, the wallet loading and no-wallet states, the form (ChildContent), and, once a payment exists, its status with a Refresh button. Display only. *@
+<ProblemAlert Problem="Problem" />
+
+@if (Wallets is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading wallets...</p>
+    }
+}
+else if (Wallets.Count == 0)
+{
+    <p data-testid="no-wallets">You have no wallets yet. Open one on the <a href="wallets">Wallets</a> page.</p>
+}
+else
+{
+    @ChildContent
+}
+
+@if (Payment is not null)
+{
+    <PaymentStatus Payment="Payment" TimedOut="TimedOut" />
+    @if (CanRefresh)
+    {
+        <button type="button" data-testid="refresh" @onclick="OnRefresh">Refresh</button>
+    }
+    @AfterStatus
+}
+
+@code {
+    [Parameter]
+    public IReadOnlyList<Account>? Wallets { get; set; }
+
+    [Parameter]
+    public ApiProblemException? Problem { get; set; }
+
+    [Parameter]
+    public Payment? Payment { get; set; }
+
+    [Parameter]
+    public bool TimedOut { get; set; }
+
+    [Parameter]
+    public bool CanRefresh { get; set; }
+
+    [Parameter]
+    public EventCallback OnRefresh { get; set; }
+
+    /// <summary>The form, shown when the caller has at least one wallet.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Shown under the status once a payment exists (the pay page links to the detail page here).</summary>
+    [Parameter]
+    public RenderFragment? AfterStatus { get; set; }
+}
