@@ -96,8 +96,9 @@ One node in the `Ready` state means the cluster is up.
 
 ### Port conflicts
 
-The cluster binds host ports 8080, 8081, 3000, 8025 and 5100. The Compose stack and the system-test harness (the
-`ledgerline-systest` Compose project) use the same ports, so only one of them can run at a time:
+The cluster binds host ports 8080, 8081, 3000, 8025 and 5100. Compose, the system tests (the `ledgerline-systest`
+Compose project) and kind share host ports 8080, 8081, 3000 and 8025, and 5100 is used by the Compose `ui` profile and by
+kind (the system tests do not run the UI), so only one of them can run at a time:
 
 - Stop a Compose project before `kind-up`: `docker compose -p <name> --profile app down` (never add `-v`). If the demo
   UI runs, add `--profile ui`, or its container keeps port 5100.

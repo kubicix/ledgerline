@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the six application images (plus the Phase 2 and demo UI images when switched on, below), loads them into
-# the kind cluster "ledgerline" and installs or upgrades the Helm release "ledgerline" (ADR 0011). Run scripts/kind-up.sh first. Extra arguments are passed to helm, for example
+# the kind cluster "ledgerline" and installs or upgrades the Helm release "ledgerline" (ADR 0011). Run scripts/kind-up.sh
+# first. Extra arguments are passed to helm, for example
 #   ./scripts/kind-deploy.sh --set services.payments.replicas=2
 # Two passes on a first install (docs/kubernetes.md): the migration Jobs are pre-install/pre-upgrade hooks, so the
 # infrastructure they wait for must exist before they run. When the release does not exist yet, the first pass installs

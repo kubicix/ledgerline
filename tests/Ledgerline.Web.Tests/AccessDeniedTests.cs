@@ -12,7 +12,7 @@ namespace Ledgerline.Web.Tests;
 public class AccessDeniedTests
 {
     [Fact]
-    public void The_page_tells_a_signed_in_user_the_role_is_missing_and_links_home()
+    public void The_page_says_a_role_is_missing_without_claiming_the_visitor_is_signed_in_and_links_home()
     {
         using var context = new BunitContext();
         context.AddAuthorization().SetAuthorized("alice");
@@ -20,6 +20,7 @@ public class AccessDeniedTests
         var page = context.Render<AccessDenied>();
 
         page.Find("[data-testid='access-denied']").TextContent.ShouldContain("role");
+        page.Find("[data-testid='access-denied']").TextContent.ShouldNotContain("signed in");
         page.Find("a[data-testid='access-denied-home']").GetAttribute("href").ShouldBe("");
     }
 

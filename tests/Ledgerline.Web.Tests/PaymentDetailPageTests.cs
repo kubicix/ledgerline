@@ -38,6 +38,27 @@ public class PaymentDetailPageTests
     }
 
     [Fact]
+    public void Detail_shows_a_timeline_row_with_step_None_as_outcome_and_time_only()
+    {
+        // A refund row: the API's step is the literal "None" (payments spec section 2).
+        var payment = MerchantPaymentJson(PaymentId, "Captured", timeline:
+        [
+            ("BankCapture", "Succeeded", "2026-11-13T10:15:29.000Z"),
+            ("None", "RefundStarted", "2026-11-13T10:15:30.400Z")
+        ]);
+        using var context = CreateContext(Gateway(payment), "/payments/" + PaymentId);
+
+        var page = Render(context);
+
+        page.WaitForAssertion(() => page.FindAll("[data-testid='timeline-entry']").Count.ShouldBe(2));
+        var refundRow = page.FindAll("[data-testid='timeline-entry']")[1];
+        refundRow.TextContent.ShouldNotContain("None");
+        refundRow.QuerySelector("[data-testid='timeline-outcome']")!.TextContent.ShouldBe("RefundStarted");
+        refundRow.QuerySelector("[data-testid='timeline-at']")!.TextContent.ShouldBe("2026-11-13 10:15:30.400 UTC");
+        page.FindAll("[data-testid='timeline-entry']")[0].QuerySelector("[data-testid='timeline-step']")!.TextContent.ShouldBe("BankCapture");
+    }
+
+    [Fact]
     public void Detail_shows_the_payment_fields_with_money_in_major_units_and_times_in_utc()
     {
         var payment = MerchantPaymentJson(PaymentId, "Captured", 10050, capturedMinor: 7525, refundedMinor: 5,

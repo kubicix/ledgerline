@@ -397,14 +397,14 @@ sequenceDiagram
     W->>W: keep the tokens in the token store
     W-->>B: page and session cookie
     B->>W: user action over the Blazor circuit
-    W->>G: API call with Bearer token and Idempotency-Key
+    W->>G: API call with Bearer token (Idempotency-Key on writes)
     G-->>W: API answer, shown as it is
 ```
 
 The browser reaches Keycloak at `localhost:8081`, which is also the issuer in every token. Inside Compose and kind the
 server reads the discovery document, the signing keys and the tokens through the internal address `keycloak:8081`
-(`Auth__MetadataAddress`), the same split the services use. Every user action gets a fresh `Idempotency-Key`, and a
-retry of that action reuses it.
+(`Auth__MetadataAddress`), the same split the services use. Every POST that needs one gets a fresh `Idempotency-Key` per
+user action, and a retry of that action reuses it.
 
 ### Pages by role
 

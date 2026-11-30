@@ -156,6 +156,7 @@ public partial class TopUpPageTests
         page.Find("form").Submit();
         page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Idempotency key reused"));
         page.Find("[data-testid='problem-detail']").TextContent.ShouldContain("different request");
+        page.FindAll("[data-testid='wallet-not-known-hint']").ShouldBeEmpty();
         page.FindAll("[data-testid='payment-status']").ShouldBeEmpty();
         page.Find("form").Submit();
         page.WaitForAssertion(() => page.Find("[data-testid='status']").TextContent.ShouldBe("Failed"));
@@ -164,6 +165,50 @@ public partial class TopUpPageTests
         keys.Length.ShouldBe(2);
         keys[1].ShouldNotBe(keys[0]);
         page.FindAll("[data-testid='problem']").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TopUp_answered_2xx_with_an_unreadable_body_is_shown_as_a_problem_and_the_next_submit_sends_the_same_key()
+    {
+        // The server accepted the request but the answer cannot be read: a new key could create a second payment.
+        var gateway = new StubGateway()
+            .OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "[" + StubGateway.AccountJson(WalletId, "TRY", 0) + "]"))
+            .OnPost("/api/topups",
+                StubGateway.Json(HttpStatusCode.Accepted, "{not json"),
+                StubGateway.Json(HttpStatusCode.Accepted, StubGateway.PaymentJson(PaymentId, "Failed", failureReason: "Card declined.")));
+        using var context = CreateContext(gateway, "/topup", time: new ManualTimeProvider());
+        var page = context.Render<TopUp>();
+        page.WaitForAssertion(() => page.Find("select[name='wallet']"));
+        page.Find("input[name='amount']").Change("5");
+
+        page.Find("form").Submit();
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Request failed"));
+        page.Find("form").Submit();
+        page.WaitForAssertion(() => page.Find("[data-testid='status']").TextContent.ShouldBe("Failed"));
+
+        var keys = gateway.To(HttpMethod.Post, "/api/topups").Select(request => request.IdempotencyKey).ToArray();
+        keys.Length.ShouldBe(2);
+        keys[1].ShouldBe(keys[0]);
+    }
+
+    [Fact]
+    public void TopUp_that_answers_404_adds_a_hint_that_a_new_wallet_can_take_a_moment()
+    {
+        // payments spec section 3: account_refs is eventually consistent, so a wallet opened a moment ago can give 404.
+        var gateway = new StubGateway()
+            .OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "[" + StubGateway.AccountJson(WalletId, "TRY", 0) + "]"))
+            .OnPost("/api/topups", StubGateway.Problem(HttpStatusCode.NotFound,
+                """{"type":"urn:ledgerline:problem:not-found","title":"Not found","status":404,"detail":"The account or payment was not found."}"""));
+        using var context = CreateContext(gateway, "/topup", time: new ManualTimeProvider());
+        var page = context.Render<TopUp>();
+        page.WaitForAssertion(() => page.Find("select[name='wallet']"));
+        page.Find("input[name='amount']").Change("5");
+
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("Not found"));
+        page.Find("[data-testid='wallet-not-known-hint']").TextContent.ShouldContain("opened a moment ago");
+        page.Find("[data-testid='wallet-not-known-hint']").TextContent.ShouldContain("try again");
     }
 
     [Fact]

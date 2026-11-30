@@ -56,7 +56,11 @@ else
         @foreach (var entry in payment.Timeline)
         {
             <li data-testid="timeline-entry">
-                <span data-testid="timeline-step">@entry.Step</span>
+                @* A refund row has the saga step "None" (payments spec section 2); the word says nothing, so it is not shown. *@
+                @if (entry.Step != "None")
+                {
+                    <span data-testid="timeline-step">@entry.Step</span>
+                }
                 <span data-testid="timeline-outcome">@entry.Outcome</span>
                 <span data-testid="timeline-at">@TimeFormatter.FormatPrecise(entry.At)</span>
             </li>

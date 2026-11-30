@@ -14,7 +14,9 @@ public sealed class IdempotentAction
     /// <summary>
     /// Runs <paramref name="send"/> with the pending key (a new one when the last action was resolved).
     /// The key is kept after a transport failure, a retryable problem (see <see cref="ApiProblemException.IsRetryable"/>),
-    /// an expired session or a cancellation. It is dropped after success and after any other problem.
+    /// an expired session or a cancellation. It is also kept after a 2xx answer whose body could not be read: the server
+    /// accepted the request, so the same key replays the original resource, while a new key could create a second one.
+    /// It is dropped after success and after any other problem.
     /// </summary>
     public async Task<T> RunAsync<T>(Func<string, Task<T>> send)
     {
@@ -26,7 +28,7 @@ public sealed class IdempotentAction
             key = null;
             return result;
         }
-        catch (ApiProblemException error) when (!error.IsRetryable)
+        catch (ApiProblemException error) when (!error.IsRetryable && error.Status is not (>= 200 and < 300))
         {
             key = null;
             throw;

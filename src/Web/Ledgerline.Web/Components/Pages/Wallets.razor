@@ -76,14 +76,14 @@ else
         await GuardAsync(LoadAsync);
     }
 
-    private async Task LoadAsync() => accounts = await Api.ListAccountsAsync();
+    private async Task LoadAsync() => accounts = await Api.ListAccountsAsync(Disposed);
 
     private Task OpenAsync() => Busy
         ? Task.CompletedTask
         : GuardAsync(async () =>
         {
             var request = new OpenAccountRequest(type, currency);
-            await openWallet.RunAsync(key => Api.OpenAccountAsync(request, key));
+            await openWallet.RunAsync(key => Api.OpenAccountAsync(request, key, Disposed));
             await LoadAsync();
         });
 }

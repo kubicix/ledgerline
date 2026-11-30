@@ -30,6 +30,9 @@ public interface ITokenStore
 
     bool TryGet(string sessionId, [MaybeNullWhen(false)] out UserTokens tokens);
 
-    /// <summary>Removes the tokens and ends the session, so a later <see cref="TrySeed"/> for it is refused.</summary>
+    /// <summary>
+    /// Removes the tokens and ends the session, so a later <see cref="TrySeed"/> or <see cref="TryReplace"/> for it is refused.
+    /// A sign-in <see cref="Set"/> clears the mark.
+    /// </summary>
     void Remove(string sessionId);
 }

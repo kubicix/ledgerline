@@ -51,6 +51,23 @@ public partial class IdempotentActionTests
         keys[1].ShouldBe(keys[0]);
     }
 
+    [Fact]
+    public async Task Unreadable_success_answer_keeps_the_key_because_the_server_accepted_the_request()
+    {
+        var action = new IdempotentAction();
+        var keys = new List<string>();
+
+        // The client maps a 2xx answer with a body it cannot read to a generic problem with the 2xx status.
+        await Should.ThrowAsync<ApiProblemException>(() => action.RunAsync<int>(key => Fail(keys, key, Problem(200, null))));
+        await action.RunAsync(key =>
+        {
+            keys.Add(key);
+            return Task.FromResult(1);
+        });
+
+        keys[1].ShouldBe(keys[0]);
+    }
+
     [Theory]
     [InlineData(400, "validation-failed")]
     [InlineData(403, "forbidden")]
