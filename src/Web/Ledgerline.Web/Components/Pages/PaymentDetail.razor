@@ -1,0 +1,156 @@
+@page "/payments/{Id:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Payment</PageTitle>
+
+<h1>Payment</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (payment is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading payment...</p>
+    }
+}
+else
+{
+    <dl>
+        <dt>Id</dt><dd data-testid="detail-id">@payment.Id</dd>
+        <dt>Kind</dt><dd data-testid="detail-kind">@payment.Kind</dd>
+        <dt>Status</dt><dd><span class="@StatusStyle.Badge(payment.Status)" data-testid="detail-status">@payment.Status</span></dd>
+        <dt>Amount</dt><dd data-testid="detail-amount">@MoneyFormatter.Format(payment.AmountMinor, payment.Currency)</dd>
+        @if (payment.CaptureMode is not null)
+        {
+            <dt>Capture mode</dt><dd data-testid="detail-capture-mode">@payment.CaptureMode</dd>
+        }
+        <dt>Captured</dt><dd data-testid="detail-captured">@MoneyFormatter.Format(payment.CapturedMinor, payment.Currency)</dd>
+        <dt>Refunded</dt><dd data-testid="detail-refunded">@MoneyFormatter.Format(payment.RefundedMinor, payment.Currency)</dd>
+        @if (payment.SourceAccountId is { } source)
+        {
+            <dt>From wallet</dt><dd data-testid="detail-source">@source</dd>
+        }
+        <dt>To wallet</dt><dd data-testid="detail-destination">@payment.DestinationAccountId</dd>
+        @if (!string.IsNullOrWhiteSpace(payment.FailureReason))
+        {
+            <dt>Failure reason</dt><dd data-testid="detail-failure-reason">@payment.FailureReason</dd>
+        }
+        @if (payment.AuthorizationExpiresAt is { } expires)
+        {
+            <dt>Authorization expires</dt><dd data-testid="detail-authorization-expires">@TimeFormatter.Format(expires)</dd>
+        }
+        @if (payment.ReconciledAt is { } reconciled)
+        {
+            <dt>Reconciled</dt><dd data-testid="detail-reconciled-at">@TimeFormatter.Format(reconciled)</dd>
+        }
+        <dt>Created</dt><dd data-testid="detail-created">@TimeFormatter.Format(payment.CreatedAt)</dd>
+        <dt>Updated</dt><dd data-testid="detail-updated">@TimeFormatter.Format(payment.UpdatedAt)</dd>
+    </dl>
+
+    <h2>Timeline</h2>
+    @* The entries are shown in the order the API returns them. *@
+    <ol data-testid="timeline">
+        @foreach (var entry in payment.Timeline)
+        {
+            <li data-testid="timeline-entry">
+                @* A refund row has the saga step "None" (payments spec section 2); the word says nothing, so it is not shown. *@
+                @if (entry.Step != "None")
+                {
+                    <span data-testid="timeline-step">@entry.Step</span>
+                    @* Razor drops the whitespace after this block; keep one space before the outcome. *@
+                    @(" ")
+                }
+                <span data-testid="timeline-outcome">@entry.Outcome</span>
+                <span data-testid="timeline-at">@TimeFormatter.FormatPrecise(entry.At)</span>
+            </li>
+        }
+    </ol>
+
+    <h2>Refunds</h2>
+    @if (refunds.Count == 0)
+    {
+        <p data-testid="no-refunds">No refunds.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th class="num">Amount</th><th>Status</th><th>Created</th><th>Reason</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var refund in refunds)
+                {
+                    <tr data-testid="refund-row">
+                        <td class="num" data-testid="refund-amount">@MoneyFormatter.Format(refund.AmountMinor, payment.Currency)</td>
+                        <td><span class="@StatusStyle.Badge(refund.Status)" data-testid="refund-status">@refund.Status</span></td>
+                        <td data-testid="refund-created">@TimeFormatter.Format(refund.CreatedAt)</td>
+                        <td>@refund.FailureReason</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    @if (nextRefundCursor is not null)
+    {
+        <button type="button" data-testid="load-more-refunds" disabled="@Busy" @onclick="LoadMoreRefundsAsync">Load more refunds</button>
+    }
+}
+
+@* Also when the first load failed, so there is a way to try again. *@
+@if (payment is not null || Problem is not null)
+{
+    <p><button type="button" class="secondary" data-testid="reload" disabled="@Busy" @onclick="ReloadAsync">Reload</button></p>
+}
+
+@code {
+    private Payment? payment;
+    private readonly List<Refund> refunds = [];
+    private string? nextRefundCursor;
+    private Guid loadedId;
+    private int loadGeneration;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    // Also runs when the route changes to another payment.
+    protected override Task OnParametersSetAsync() => Id == loadedId ? Task.CompletedTask : GuardAsync(LoadAsync);
+
+    private Task ReloadAsync() => Busy ? Task.CompletedTask : GuardAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        // Loads can overlap (the route moves to another payment and back, or Reload is pressed while an old load ends).
+        // Only the latest load may change the page: an answer, or a failure, of any earlier one is dropped.
+        var generation = ++loadGeneration;
+        var id = Id;
+        // Keep the page on screen while it reloads the same payment; clear it only when another payment is opened.
+        if (id != loadedId) payment = null;
+        loadedId = id;
+        refunds.Clear();
+        nextRefundCursor = null;
+        try
+        {
+            var loaded = await Api.GetPaymentAsync(id, Disposed);
+            if (generation != loadGeneration) return;
+            payment = loaded;
+            await LoadRefundsAsync(id, generation, null);
+        }
+        catch (ApiProblemException) when (generation != loadGeneration)
+        {
+            // A failure of a load that is no longer the current one.
+        }
+    }
+
+    private Task LoadMoreRefundsAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRefundsAsync(Id, loadGeneration, nextRefundCursor));
+
+    private async Task LoadRefundsAsync(Guid id, int generation, string? cursor)
+    {
+        var page = await Api.ListRefundsAsync(id, cursor, Disposed);
+        if (generation != loadGeneration) return;
+        refunds.AddRange(page.Items);
+        nextRefundCursor = page.NextCursor;
+    }
+}

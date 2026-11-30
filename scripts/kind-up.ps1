@@ -1,5 +1,5 @@
 # Creates the kind cluster "ledgerline" from deploy/kind/cluster.yaml if it does not exist yet (idempotent).
-# The cluster binds host ports 8080, 8081, 3000 and 8025, the same as the Compose stack: stop Compose first.
+# The cluster binds host ports 8080, 8081, 3000, 8025 and 5100, the same as the Compose stack: stop Compose first.
 $ErrorActionPreference = 'Stop'
 $Cluster = 'ledgerline'
 $Root = Split-Path -Parent $PSScriptRoot

@@ -24,13 +24,14 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:5100/*"
+        "http://localhost:5100/signin-oidc"
       ],
       "webOrigins": [
         "http://localhost:5100"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5100/signout-callback-oidc"
       },
       "protocolMappers": [
         {

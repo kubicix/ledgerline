@@ -14,6 +14,13 @@ infraOnly: false
 phase2:
   enabled: false
 
+# Demo UI (M6): the Blazor app, the Helm twin of Compose profile ui. Off by default; with it off the chart renders exactly
+# the release above. With it on, the services marked ui: true are rendered (services.web, a NodePort that
+# deploy/kind/cluster.yaml maps to host port 5100). scripts/kind-deploy builds and loads its image when the arguments
+# contain --set ui.enabled=true (docs/kubernetes.md, "Demo UI").
+ui:
+  enabled: false
+
 global:
   imagePullPolicy: IfNotPresent   # images are tagged :local and loaded into the cluster with kind load
   runAsUser: 1654                 # APP_UID of the Microsoft aspnet runtime images
@@ -38,6 +45,7 @@ migrations:
 #   secretEnv  settings with credentials, rendered into the <service>-secrets Secret
 #   phase2     true for a Phase 2 service, rendered only with phase2.enabled
 #   phase2Env  settings merged over env only with phase2.enabled (compose.phase2.yaml)
+#   ui         true for the demo UI, rendered only with ui.enabled
 services:
   accounts:
     image: ledgerline-accounts:local
@@ -176,6 +184,24 @@ services:
       ConnectionStrings__Database: Host=postgres;Database=reconciliation_db;Username=reconciliation;Password=reconciliation_dev;Maximum Pool Size=40
       Messaging__RabbitMq__Uri: amqp://ledgerline:ledgerline_dev@rabbitmq:5672/
       Bank__ApiKey: ledgerline-bank-local-dev
+
+  # Demo UI (rendered only with ui.enabled). The browser is sent to Keycloak at localhost:8081 (the issuer, through the
+  # kind port mapping); discovery, keys and tokens go through the in-cluster keycloak Service. Keep one replica: the
+  # session tokens live in the memory of the pod, and Blazor Server needs sticky sessions anyway.
+  web:
+    ui: true
+    image: ledgerline-web:local
+    replicas: 1
+    port: 8080
+    migrate: false
+    nodePort: 30510                   # mapped to host port 5100 by deploy/kind/cluster.yaml
+    env:
+      Auth__Authority: http://localhost:8081/realms/ledgerline
+      Auth__MetadataAddress: http://keycloak:8081/realms/ledgerline/.well-known/openid-configuration
+      Auth__RequireHttpsMetadata: "false"
+      Gateway__BaseUrl: http://gateway:8080
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+    secretEnv: {}
 
 # Dev-grade, single-replica infrastructure, written by hand with the same images as compose.yaml (templates/infra/*,
 # no Bitnami charts, no operators). Each component can be switched off with infra.<name>.enabled=false to use an

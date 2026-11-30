@@ -1,0 +1,95 @@
+@page "/statement"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Statement</PageTitle>
+
+<h1>Statement</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (wallets is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading wallets...</p>
+    }
+}
+else if (wallets.Count == 0)
+{
+    <p data-testid="no-wallets">You have no wallets yet. Open one on the <a href="wallets">Wallets</a> page.</p>
+}
+else
+{
+    <div class="form-row">
+        <label>Wallet <WalletPicker Wallets="wallets" Value="walletId" ValueChanged="SelectAsync" /></label>
+    </div>
+
+    @if (entries.Count == 0)
+    {
+        @if (!Busy && Problem is null)
+        {
+            <p data-testid="no-entries">No entries yet.</p>
+        }
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Posted</th><th>Type</th><th>Direction</th><th class="num">Amount</th><th class="num">Balance after</th><th>Payment</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in entries)
+                {
+                    <tr data-testid="entry" data-entry-id="@entry.JournalEntryId">
+                        <td data-testid="entry-posted">@TimeFormatter.Format(entry.PostedAt)</td>
+                        <td data-testid="entry-type">@entry.EntryType</td>
+                        <td data-testid="entry-direction">@entry.Direction</td>
+                        <td class="num" data-testid="entry-amount">@MoneyFormatter.Format(entry.AmountMinor, entry.Currency)</td>
+                        <td class="num" data-testid="entry-balance">@MoneyFormatter.Format(entry.BalanceAfterMinor, entry.Currency)</td>
+                        <td><a href="payments/@entry.PaymentId" data-testid="entry-payment">Details</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (nextCursor is not null)
+    {
+        <button type="button" class="secondary" data-testid="load-more" disabled="@Busy" @onclick="LoadMoreAsync">Load more</button>
+    }
+}
+
+@code {
+    private IReadOnlyList<Account>? wallets;
+    private readonly List<AccountEntry> entries = [];
+    private Guid walletId;
+    private string? nextCursor;
+
+    protected override Task OnInitializedAsync() => GuardAsync(async () =>
+    {
+        wallets = await Api.ListAccountsAsync(Disposed);
+        if (wallets.Count == 0) return;
+        walletId = wallets[0].Id;
+        await LoadPageAsync(null);
+    });
+
+    private Task SelectAsync(Guid id) => Busy ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        walletId = id;
+        entries.Clear();
+        nextCursor = null;
+        await LoadPageAsync(null);
+    });
+
+    private Task LoadMoreAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadPageAsync(nextCursor));
+
+    // The page is shown as the API returns it (newest first): no sorting, no filtering, the API's cursor.
+    private async Task LoadPageAsync(string? cursor)
+    {
+        var page = await Api.ListEntriesAsync(walletId, cursor, Disposed);
+        entries.AddRange(page.Items);
+        nextCursor = page.NextCursor;
+    }
+}

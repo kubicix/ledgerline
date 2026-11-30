@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the six application images, loads them into the kind cluster "ledgerline" and installs or upgrades the Helm
-# release "ledgerline" (ADR 0011). Run scripts/kind-up.sh first. Extra arguments are passed to helm, for example
+# Builds the six application images (plus the Phase 2 and demo UI images when switched on, below), loads them into
+# the kind cluster "ledgerline" and installs or upgrades the Helm release "ledgerline" (ADR 0011). Run scripts/kind-up.sh
+# first. Extra arguments are passed to helm, for example
 #   ./scripts/kind-deploy.sh --set services.payments.replicas=2
 # Two passes on a first install (docs/kubernetes.md): the migration Jobs are pre-install/pre-upgrade hooks, so the
 # infrastructure they wait for must exist before they run. When the release does not exist yet, the first pass installs
@@ -20,14 +21,22 @@ images=(ledgerline-accounts:local ledgerline-payments:local ledgerline-risk:loca
   ledgerline-banksim:local ledgerline-gateway:local)
 profiles=(--profile app)
 # Phase 2 (docs/kubernetes.md): with --set phase2.enabled=true among the arguments, the Reporting and Reconciliation
-# images are built and loaded too. Without it nothing changes.
+# images are built and loaded too. Demo UI: with --set ui.enabled=true, the web image is built and loaded too. Both can
+# be given together. Without either nothing changes.
+phase2=false
+ui=false
 for arg in "$@"; do
-  if [[ "$arg" == *phase2.enabled=true* ]]; then
-    profiles=(--profile app --profile phase2)
-    images+=(ledgerline-reporting:local ledgerline-reconciliation:local)
-    break
-  fi
+  if [[ "$arg" == *phase2.enabled=true* ]]; then phase2=true; fi
+  if [[ "$arg" == *ui.enabled=true* ]]; then ui=true; fi
 done
+if [[ "$phase2" == true ]]; then
+  profiles+=(--profile phase2)
+  images+=(ledgerline-reporting:local ledgerline-reconciliation:local)
+fi
+if [[ "$ui" == true ]]; then
+  profiles+=(--profile ui)
+  images+=(ledgerline-web:local)
+fi
 
 for tool in docker kind helm kubectl; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found on PATH, see docs/kubernetes.md" >&2; exit 1; }

@@ -1,0 +1,24 @@
+@* Display only: the status of a payment, its amount, and the failure reason the API gave (never one made up here). *@
+<div class="payment-status" data-testid="payment-status">
+    <p>
+        Status: <strong class="@StatusStyle.Badge(Payment.Status)" data-testid="status">@Payment.Status</strong>
+        (<span data-testid="payment-amount">@MoneyFormatter.Format(Payment.AmountMinor, Payment.Currency)</span>)
+    </p>
+    @if (!string.IsNullOrWhiteSpace(Payment.FailureReason))
+    {
+        <p class="problem" data-testid="failure-reason">Reason: @Payment.FailureReason</p>
+    }
+    @if (TimedOut)
+    {
+        <p data-testid="in-progress">This payment is still in progress. Refresh to see where it is now.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Payment Payment { get; set; } = null!;
+
+    /// <summary>True when the poller stopped at its time limit and the payment is not final.</summary>
+    [Parameter]
+    public bool TimedOut { get; set; }
+}

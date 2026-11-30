@@ -1,0 +1,121 @@
+@page "/admin/accounts"
+@* The role check is cosmetic: the gateway and the Accounts service enforce the admin role. *@
+@attribute [Authorize(Roles = "admin")]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+
+<PageTitle>Accounts</PageTitle>
+
+<h1>Accounts</h1>
+
+<ProblemAlert Problem="Problem" />
+
+<h2>Look up an account</h2>
+<form @onsubmit="LookupAsync">
+    <div class="form-row">
+        <label>Account id <input type="text" name="account-id" autocomplete="off" size="40" @bind="accountIdText" /></label>
+    </div>
+    <button type="submit" data-testid="account-lookup" disabled="@Busy">Look up</button>
+</form>
+@if (accountIdError is not null)
+{
+    <p class="problem" data-testid="account-id-error">@accountIdError</p>
+}
+
+@if (account is not null)
+{
+    <dl data-testid="account">
+        <dt>Id</dt><dd data-testid="account-id">@account.Id</dd>
+        <dt>Type</dt><dd data-testid="account-type">@account.Type</dd>
+        <dt>Owner</dt><dd data-testid="account-owner">@account.OwnerId</dd>
+        <dt>Status</dt><dd><span class="@StatusStyle.Badge(account.Status)" data-testid="account-status">@account.Status</span></dd>
+        <dt>Balance</dt><dd data-testid="account-balance">@MoneyFormatter.Format(account.BalanceMinor, account.Currency)</dd>
+        <dt>Held</dt><dd data-testid="account-held">@MoneyFormatter.Format(account.HeldMinor, account.Currency)</dd>
+    </dl>
+    @* Which button is offered follows the status the API reported (display only); the API decides what is allowed. *@
+    @if (account.Status == "Frozen")
+    {
+        <button type="button" data-testid="unfreeze" disabled="@Busy" @onclick="UnfreezeAsync">Unfreeze</button>
+    }
+    else
+    {
+        <button type="button" data-testid="freeze" disabled="@Busy" @onclick="FreezeAsync">Freeze</button>
+    }
+}
+
+<h2>Trial balance</h2>
+@if (trial is not null)
+{
+    <p>As of <span data-testid="trial-as-of">@TimeFormatter.Format(trial.AsOf)</span></p>
+    <table>
+        <thead>
+            <tr><th>Currency</th><th class="num">Sum of balances</th><th class="num">Accounts</th><th class="num">Journal entries</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var row in trial.Currencies)
+            {
+                <tr data-testid="trial-row">
+                    <td data-testid="trial-currency">@row.Currency</td>
+                    <td class="num" data-testid="trial-sum">@MoneyFormatter.Format(row.SumOfBalancesMinor, row.Currency)</td>
+                    <td class="num" data-testid="trial-accounts">@row.Accounts</td>
+                    <td class="num" data-testid="trial-entries">@row.JournalEntries</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+<button type="button" class="secondary" data-testid="trial-refresh" disabled="@Busy" @onclick="RefreshTrialAsync">Refresh</button>
+
+@code {
+    // One key per kind of action. They are replaced whenever another account is loaded, so a key left pending by a failed
+    // freeze is never sent for a different account (the same key with another route would be answered 422).
+    private IdempotentAction freeze = new();
+    private IdempotentAction unfreeze = new();
+    private string accountIdText = "";
+    private string? accountIdError;
+    private Account? account;
+    private TrialBalance? trial;
+
+    protected override Task OnInitializedAsync() => GuardAsync(LoadTrialAsync);
+
+    private async Task LoadTrialAsync() => trial = await Api.GetTrialBalanceAsync(Disposed);
+
+    private Task RefreshTrialAsync() => Busy ? Task.CompletedTask : GuardAsync(LoadTrialAsync);
+
+    private Task LookupAsync()
+    {
+        // Text that is not a GUID cannot be sent as one; whether the account exists is for the API.
+        if (!Guid.TryParse(accountIdText.Trim(), out var id))
+        {
+            accountIdError = "Enter an account id, for example 0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e90.";
+            return Task.CompletedTask;
+        }
+        accountIdError = null;
+        return Busy ? Task.CompletedTask : GuardAsync(async () =>
+        {
+            account = null;
+            freeze = new();
+            unfreeze = new();
+            account = await Api.GetAccountAsync(id, Disposed);
+        });
+    }
+
+    private Task FreezeAsync() => ChangeAsync(freeze, Api.FreezeAccountAsync);
+
+    private Task UnfreezeAsync() => ChangeAsync(unfreeze, Api.UnfreezeAccountAsync);
+
+    // Freeze and unfreeze answer 204 without a body, so the account is read again to show the new status.
+    private Task ChangeAsync(IdempotentAction action, Func<Guid, string, CancellationToken, Task> send)
+    {
+        if (account is not { } current || Busy) return Task.CompletedTask;
+        return GuardAsync(async () =>
+        {
+            await action.RunAsync(async key =>
+            {
+                await send(current.Id, key, Disposed);
+                return true;
+            });
+            account = await Api.GetAccountAsync(current.Id, Disposed);
+        });
+    }
+}

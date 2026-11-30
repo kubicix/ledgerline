@@ -1,0 +1,40 @@
+@page "/topup"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits PaymentPageBase
+
+<PageTitle>Top up</PageTitle>
+
+<h1>Top up</h1>
+
+<PaymentFlow Wallets="Wallets" Problem="Problem" Payment="Payment" TimedOut="TimedOut" CanRefresh="CanRefresh" OnRefresh="RefreshAsync">
+    <form @onsubmit="TopUpAsync">
+        <label>Wallet <WalletPicker Wallets="Wallets!" @bind-Value="WalletId" /></label>
+        <label>Amount <AmountInput @bind-Value="Amount" /></label>
+        @* The bank simulator understands these three test tokens; the API requires one when the bank is enabled. *@
+        <label>Card (test token)
+            <select name="card" @bind="card">
+                <option value="tok_ok">tok_ok (approved)</option>
+                <option value="tok_declined">tok_declined</option>
+                <option value="tok_insufficient">tok_insufficient</option>
+            </select>
+        </label>
+        <button type="submit" disabled="@Busy">Top up</button>
+    </form>
+    @if (AmountError is not null)
+    {
+        <p class="problem" data-testid="amount-error">@AmountError</p>
+    }
+</PaymentFlow>
+
+@code {
+    private readonly IdempotentAction topUp = new();
+    private string card = "tok_ok";
+
+    private Task TopUpAsync()
+    {
+        if (!TryReadForm(out var wallet, out var amount)) return Task.CompletedTask;
+        var request = new TopUpRequest(wallet.Id, amount, wallet.Currency, card);
+        return SendAsync(topUp, (key, ct) => Api.CreateTopUpAsync(request, key, ct));
+    }
+}

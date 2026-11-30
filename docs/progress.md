@@ -1,6 +1,6 @@
 # Ledgerline progress and agent handoff
 
-Updated: 2026-11-28. Repository: https://github.com/kubicix/ledgerline (public).
+Updated: 2026-11-30. Repository: https://github.com/kubicix/ledgerline (public).
 
 ## Checkpoint
 
@@ -13,13 +13,25 @@ Updated: 2026-11-28. Repository: https://github.com/kubicix/ledgerline (public).
 - M5 part A (M5-T01 to M5-T06, Kafka event stream and MongoDB read model): complete
   and merged through [PR #31](https://github.com/kubicix/ledgerline/pull/31) (merge
   commit df38ea7, BASE f8b8faf).
-- M5 part B (M5-T07 to M5-T11, reconciliation and Phase 2 deployment): complete on
-  branch `milestone-5b` (BASE df38ea7).
-- M6: not started.
-- Overall: 76 of 82 planned tasks, approximately 93%. Counting basis: `docs/plan.md`
-  has 83 Done boxes, including the optional M6-T07 Angular admin panel; 82 excludes
-  it; 76 boxes are ticked. Tasks count equally; this is not an effort or
-  production-readiness estimate.
+- M5 part B (M5-T07 to M5-T11, reconciliation and Phase 2 deployment): complete and
+  merged through [PR #32](https://github.com/kubicix/ledgerline/pull/32) (merge
+  commit 10b8a84, BASE df38ea7). A follow-up,
+  [PR #33](https://github.com/kubicix/ledgerline/pull/33) (merge commit 2c17219),
+  fixed the system-test harness (pooled connections that survived a stack switch) and
+  a date-dependent reconciliation test.
+- M6 (M6-T01 to M6-T06, the Blazor demo UI): complete on branch `milestone-6`
+  (BASE 2c17219). M6-T07, the optional Angular admin panel, was skipped by the owner's
+  decision.
+- Overall: 82 of 82 planned tasks, 100%. Counting basis: `docs/plan.md` has 83 Done
+  boxes, including the optional M6-T07 Angular admin panel; 82 excludes it; all 82 are
+  ticked and M6-T07 is ticked as explicitly skipped. Tasks count equally; this is not
+  an effort or production-readiness estimate.
+- Definition of done for the whole project (the table at the end of
+  [the plan](plan.md)): every row was already true at the end of M3 to M5, and M6
+  changes none of them. On the M6 branch the one-command start, the Kubernetes
+  deploy, the full test suite and the system tests were run again and passed; the
+  hosted `build-test`, `security`, `images`, `system-tests` and `kind` jobs for M6 are
+  recorded on its pull request.
 
 ## Checklist
 
@@ -47,7 +59,12 @@ Updated: 2026-11-28. Repository: https://github.com/kubicix/ledgerline (public).
   admin API, Payments `reconciled_at`, operations mail) and the Phase 2 deployment
   (Dockerfiles, Compose profile `phase2` with `compose.phase2.yaml`, gateway routes,
   Helm `phase2.enabled`, `Phase2SystemTests`, README section).
-- [ ] M6: Blazor UI.
+- [x] M6: a thin Blazor demo UI (interactive Server, OpenID Connect login against
+  Keycloak, server-side token store, typed gateway client with idempotency keys) with
+  pages for wallets, top-up, transfer, merchant payments, the payment timeline,
+  statements, notifications and three admin pages; deployed with the Compose profile
+  `ui` and the Helm value `ui.enabled`. The optional Angular admin panel (M6-T07) was
+  skipped by the owner's decision. Decisions: [M6 decisions](m6-decisions.md).
 
 ## Current technology
 
@@ -66,10 +83,48 @@ and the Testcontainers Kafka and MongoDb modules.
 M5 part B adds Quartz.NET 4.7.3 (clustered ADO.NET job store on `reconciliation_db`)
 and the Reconciliation service; the Helm chart gains Kafka and MongoDB templates behind
 `phase2.enabled`.
-Exact verified versions are in ADR 0000. Later-milestone technologies are planned,
-not implemented by M5.
+M6 adds a Blazor Web App with interactive Server rendering (`src/Web/Ledgerline.Web`),
+`Microsoft.AspNetCore.Authentication.OpenIdConnect` and bUnit for its component tests.
+Exact verified versions are in ADR 0000.
 
 ## Verification evidence
+
+M6, local (2026-11-30, Windows, Docker Desktop), branch `milestone-6` (BASE 2c17219,
+the merge of [PR #33](https://github.com/kubicix/ledgerline/pull/33)):
+- `dotnet build Ledgerline.slnx -c Release`: 0 warnings, 0 errors (34 projects).
+- Full suite `dotnet test --solution Ledgerline.slnx --max-parallel-test-modules 1`,
+  with no Compose project and no kind cluster up: 1068 total, 1060 passed, 8 skipped,
+  0 failed in 14m15s (736 at the end of M5, plus 331 tests in `Ledgerline.Web.Tests`
+  and one new architecture test). Run on aabf87d; the one later code change is a
+  single markup expression in `PaymentDetail.razor`, after which
+  `Ledgerline.Web.Tests` passed 331 of 331 again.
+- System tests (`LEDGERLINE_SYSTEM_TESTS=1`, a fresh Phase 2 project name): 8 of 8
+  passed in 10m18s (two stack shapes), on aabf87d.
+- Default path on a fresh named Compose project:
+  `docker compose --profile app up --build -d --wait` and `./scripts/smoke.sh` printed
+  `SMOKE OK: alice=6000 bob=2500 shop=1500 trial=0 emails>=4`.
+- UI on Compose (`--profile app --profile ui`, fresh named project): the README demo
+  script was run step by step in a real browser against the web container on
+  `http://localhost:5100`: `shop` opened a merchant wallet and copied the payment link;
+  the link survived the Keycloak login of `alice`; `alice` opened a wallet, topped up
+  100.00 (Completed) and paid 40.00 (Authorized); `shop` captured in full and refunded
+  10.00 (Completed); the payment page showed the timeline and the refund; `admin` saw
+  the risk rules. After the realm's redirect URIs were narrowed, login, the access
+  denied page and logout were proven again on a fresh Keycloak import.
+- `./deploy/helm/ledgerline/tests/render_test.sh`: `RENDER OK`, with assertions for the
+  `web` service behind `ui.enabled`.
+- Fresh kind cluster: `kind-up`, `kind-deploy --set ui.enabled=true`, smoke `SMOKE OK`,
+  13 pods `1/1 Running` including `web`; a browser login as `alice` through
+  `http://localhost:5100` showed her wallet, and logout returned to the start page.
+  The cluster was deleted afterwards.
+- gitleaks 8.30.1: no leaks. Trivy 0.70.0 on `ledgerline-web:local`: no HIGH or
+  CRITICAL finding with a fix available. No vulnerable package.
+- Reviews: a task review per task, one whole-branch review (no Critical or Important
+  finding), one fix wave, and one audit of the authentication and token handling; its
+  findings were fixed and re-reviewed. Decisions: [M6 decisions](m6-decisions.md).
+- Hosted CI before M6 on `main` 2c17219 (PR #33): `build-test`, `system-tests`,
+  `images`, `kind`, `compose-validate`, `security` and `codeql` passed. The M6 pull
+  request and the run on `main` after its merge are recorded on the pull request.
 
 M5 part B, local (2026-11-28, Windows, Docker Desktop), branch `milestone-5b`:
 - `dotnet build Ledgerline.slnx -c Release`: 0 warnings, 0 errors (32 projects).
@@ -194,15 +249,15 @@ without deleting their data.
 
 ## Continuation instructions
 
-1. Open owner decisions before or alongside M6: the items in
+1. No planned task remains. Open owner decisions: the items in
+   [M6 decisions](m6-decisions.md) (the stated limits of the demo UI),
    [M5 decisions](m5-decisions.md) (part A and part B open owner items, among them the
    reconciliation refund-row gap, the Compose Kafka log directory and `contactEmail`
    on Kafka), [M4 decisions](m4-decisions.md) (including binding kind's host ports to
    `127.0.0.1`) and [M3 decisions](m3-decisions.md) (Dependabot major bumps, nightly
    `k6-smoke`, LICENSE, secret scanning).
-2. Then start at M6-T01 with an M6 handoff, from updated main on a new branch. Read the
-   next task's spec in [the plan](plan.md). `kind`, `helm` and `kubectl` are installed.
-   Phase 2 needs a PostgreSQL data directory created by the current
+2. Any further work starts from updated main on a new branch. `kind`, `helm` and
+   `kubectl` are installed. Phase 2 needs a PostgreSQL data directory created by the current
    `init-databases.sql` (fresh Compose project or fresh kind cluster); see the README.
 3. Use one fresh named Compose project at a time and stop only that project. Never
    run `down -v`; preserve existing volumes. The system-test harness uses its own
@@ -217,15 +272,18 @@ without deleting their data.
 5. The user-owned `orchestrator-prompt.md` and `docs/plan-M3-HANDOFF.md` are tracked
    on main since 3564d0a; do not edit or delete them. The `.superpowers/` ledger
    stays out of every commit. Stage files by name.
-6. Do not repeat completed tasks or dispatch another M3, M4 or M5 reviewer.
+6. Do not repeat completed tasks or dispatch another M3, M4, M5 or M6 reviewer.
    Deferred items are in [M3 decisions](m3-decisions.md),
-   [M4 decisions](m4-decisions.md) and [M5 decisions](m5-decisions.md).
-7. The kind cluster binds host ports 8080, 8081, 3000 and 8025, the same as Compose;
-   run one of them at a time. `scripts/kind-down.*` deletes only the `ledgerline`
-   cluster.
+   [M4 decisions](m4-decisions.md), [M5 decisions](m5-decisions.md) and
+   [M6 decisions](m6-decisions.md).
+7. The kind cluster binds host ports 8080, 8081, 3000, 8025 and 5100. Compose binds
+   the first four, and 5100 with the `ui` profile; run one of them at a time.
+   `scripts/kind-down.*` deletes only the `ledgerline` cluster.
+8. The demo UI is off by default: Compose profile `ui`, Helm value `ui.enabled`. A
+   Compose `down` without `--profile ui` leaves the `web` container running on 5100.
 
 Review and inherited minor findings: [M2 review](m2-review.md).
 All execution rulings and deferred costs: [M2 decisions](m2-decisions.md),
-[M3 decisions](m3-decisions.md), [M4 decisions](m4-decisions.md) and
-[M5 decisions](m5-decisions.md).
-Full scope and remaining tasks: [implementation plan](plan.md).
+[M3 decisions](m3-decisions.md), [M4 decisions](m4-decisions.md),
+[M5 decisions](m5-decisions.md) and [M6 decisions](m6-decisions.md).
+Full scope: [implementation plan](plan.md).

@@ -156,15 +156,30 @@ public sealed class ReportingHost : IAsyncDisposable
                    EnableAutoCommit = false
                }).Build())
         {
-            foreach (var topic in Options.EventTopics)
+            // A partition of a topic created a moment ago can have no leader yet; the broker then answers the watermark
+            // query with a leadership error. That is "not yet", so the read is repeated until every partition answers.
+            await Eventually.ShouldAsync(() =>
             {
-                var partitions = admin.GetMetadata(topic, TimeSpan.FromSeconds(10)).Topics.Single().Partitions;
-                foreach (var metadata in partitions)
+                ends.Clear();
+                try
                 {
-                    var partition = new TopicPartition(topic, metadata.PartitionId);
-                    ends.Add((partition, reader.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(10)).High.Value));
+                    foreach (var topic in Options.EventTopics)
+                    {
+                        var partitions = admin.GetMetadata(topic, TimeSpan.FromSeconds(10)).Topics.Single().Partitions;
+                        foreach (var metadata in partitions)
+                        {
+                            var partition = new TopicPartition(topic, metadata.PartitionId);
+                            ends.Add((partition, reader.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(10)).High.Value));
+                        }
+                    }
+                    return Task.FromResult(true);
                 }
-            }
+                catch (KafkaException error) when (error.Error.Code is ErrorCode.NotLeaderForPartition
+                                                       or ErrorCode.LeaderNotAvailable or ErrorCode.UnknownTopicOrPart)
+                {
+                    return Task.FromResult(false);
+                }
+            }, timeout, "The event topics did not get partition leaders.");
         }
         await Eventually.ShouldAsync(async () =>
         {

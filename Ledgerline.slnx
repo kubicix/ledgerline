@@ -34,6 +34,9 @@
   <Folder Name="/src/Services/Risk/">
     <Project Path="src/Services/Risk/Ledgerline.Risk/Ledgerline.Risk.csproj" />
   </Folder>
+  <Folder Name="/src/Web/">
+    <Project Path="src/Web/Ledgerline.Web/Ledgerline.Web.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ledgerline.Accounts.IntegrationTests/Ledgerline.Accounts.IntegrationTests.csproj" />
     <Project Path="tests/Ledgerline.Accounts.Tests/Ledgerline.Accounts.Tests.csproj" />
@@ -53,5 +56,6 @@
     <Project Path="tests/Ledgerline.Risk.IntegrationTests/Ledgerline.Risk.IntegrationTests.csproj" />
     <Project Path="tests/Ledgerline.SystemTests/Ledgerline.SystemTests.csproj" />
     <Project Path="tests/Ledgerline.Testing/Ledgerline.Testing.csproj" />
+    <Project Path="tests/Ledgerline.Web.Tests/Ledgerline.Web.Tests.csproj" />
   </Folder>
 </Solution>

@@ -62,7 +62,7 @@ kubectl version --client
 `kind-ledgerline`. The node image is kind's default for v0.33.0 (`kindest/node:v1.37.0`, digest-pinned by kind); the CI job names the
 same image and digest explicitly. Upgrading kind upgrades Kubernetes, and the CI image line must be updated with it.
 
-The node maps four NodePorts to the host, using the same host ports as the Compose stack:
+The node maps five NodePorts to the host, using the same host ports as the Compose stack:
 
 | Host port | Node port | Service |
 |---|---|---|
@@ -70,6 +70,10 @@ The node maps four NodePorts to the host, using the same host ports as the Compo
 | 8081 | 30081 | Keycloak, so a token requested at `localhost:8081` has the same issuer the services validate |
 | 3000 | 30300 | Grafana (LGTM) |
 | 8025 | 30025 | Mailpit web UI |
+| 5100 | 30510 | Demo UI, only with `ui.enabled=true` ([below](#demo-ui-uienabled)) |
+
+The 5100 mapping was added in Milestone 6. kind reads port mappings only when it creates a cluster, so a cluster
+created before then has no 5100 mapping: create it again with `./scripts/kind-down.sh && ./scripts/kind-up.sh`.
 
 There is no ingress controller.
 
@@ -92,10 +96,12 @@ One node in the `Ready` state means the cluster is up.
 
 ### Port conflicts
 
-The cluster binds host ports 8080, 8081, 3000 and 8025. The Compose stack and the system-test harness (the
-`ledgerline-systest` Compose project) use the same ports, so only one of them can run at a time:
+The cluster binds host ports 8080, 8081, 3000, 8025 and 5100. Compose, the system tests (the `ledgerline-systest`
+Compose project) and kind share host ports 8080, 8081, 3000 and 8025, and 5100 is used by the Compose `ui` profile and by
+kind (the system tests do not run the UI), so only one of them can run at a time:
 
-- Stop a Compose project before `kind-up`: `docker compose -p <name> --profile app down` (never add `-v`).
+- Stop a Compose project before `kind-up`: `docker compose -p <name> --profile app down` (never add `-v`). If the demo
+  UI runs, add `--profile ui`, or its container keeps port 5100.
 - Run `kind-down` before the system tests.
 - If `kind-up` fails with "ports are not available", another program already listens on one of those ports. Stop it
   or free the port, then run `kind-up` again.
@@ -109,7 +115,8 @@ The cluster binds host ports 8080, 8081, 3000 and 8025. The Compose stack and th
 
 `kind-deploy` does three things against the context `kind-ledgerline` (it never uses the current context):
 
-1. builds the six application images with `docker compose --profile app build` (tags `ledgerline-<service>:local`);
+1. builds the six application images with `docker compose --profile app build` (tags `ledgerline-<service>:local`;
+   the Phase 2 and demo UI images too when they are switched on, below);
 2. loads them onto the node with `kind load docker-image`; the pods use them with `imagePullPolicy: IfNotPresent`;
 3. installs or upgrades the Helm release `ledgerline` from `deploy/helm/ledgerline` with `--wait --timeout 10m`
    (two passes on a first install, below).
@@ -194,6 +201,41 @@ before any regular resource of the same upgrade is created, so `kafka-topics` wo
 yet and `reconciliation-migrate` for a Secret that does not exist yet, and the upgrade times out. Uninstall and deploy
 again (`helm --kube-context kind-ledgerline uninstall ledgerline`, then the `kind-deploy` above), or start from a new
 cluster.
+
+### Demo UI (`ui.enabled`)
+
+`ui.enabled` (default `false`) adds the Milestone 6 Blazor demo UI, the Helm twin of Compose profile `ui`. It renders
+the `web` entry of `services` (marked `ui: true`) with the same Deployment, Service and ConfigMap templates as the other
+services: the same probes on `/health/live` and `/health/ready`, non-root security context and resource limits, no
+Secret and no migration Job. Its Service is a NodePort on 30510, which `deploy/kind/cluster.yaml` maps to host port
+5100, the redirect URI of the `ledgerline-web` realm client. With the value off the chart renders exactly the default
+release. The mapping in `cluster.yaml` is always there; a cluster created before it was added needs
+`./scripts/kind-down.sh && ./scripts/kind-up.sh` (see [The cluster](#the-cluster)).
+
+```bash
+./scripts/kind-deploy.sh --set ui.enabled=true
+./scripts/kind-deploy.sh --set phase2.enabled=true --set ui.enabled=true   # both, on a fresh cluster
+```
+
+`kind-deploy` builds (`--profile ui`) and loads `ledgerline-web:local` when the arguments contain `ui.enabled=true`,
+detected the same way as `phase2.enabled=true` (only from `--set`, not from a `-f` values file). The UI has no hook
+Job and no Secret. As with the other services, a later
+`kind-deploy` after a code change loads the new image but does not restart the pod:
+`kubectl --context kind-ledgerline rollout restart deployment/web`.
+
+The UI uses the issuer split of the next section. `Auth__Authority=http://localhost:8081/realms/ledgerline` is where
+the browser is sent to log in and the issuer it expects; `Auth__MetadataAddress` points at
+`http://keycloak:8081/realms/ledgerline/.well-known/openid-configuration`, so discovery, the signing keys and the
+token requests go through the in-cluster Service. The gateway is `Gateway__BaseUrl=http://gateway:8080`.
+
+Limits of this demo setup:
+
+- One replica. The session tokens live in the memory of the pod, and Blazor Server needs sticky sessions anyway.
+- The data protection keys that protect the session cookie stay at the default location inside the container. A new
+  container (a rollout, a deleted pod or a node restart) starts with new keys, so every user has to log in again.
+- Plain HTTP on `localhost:5100`; there is no TLS, as for the gateway.
+- Over plain HTTP on localhost the session cookie is not marked Secure, and browsers send a `localhost` cookie to every
+  port on `localhost`; that is acceptable for a local demo only.
 
 ### Keycloak and the token issuer
 

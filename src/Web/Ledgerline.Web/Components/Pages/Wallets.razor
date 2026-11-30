@@ -1,0 +1,89 @@
+@page "/wallets"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+@inject AuthenticationStateProvider Authentication
+
+<PageTitle>Wallets</PageTitle>
+
+<h1>Wallets</h1>
+
+<ProblemAlert Problem="Problem" />
+
+@if (accounts is null)
+{
+    @if (Problem is null)
+    {
+        <p>Loading wallets...</p>
+    }
+}
+else if (accounts.Count == 0)
+{
+    <p data-testid="no-wallets">You have no wallets yet.</p>
+}
+else
+{
+    <table>
+        <thead>
+            <tr><th>Id</th><th>Type</th><th>Currency</th><th>Status</th><th class="num">Balance</th><th class="num">Held</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var account in accounts)
+            {
+                <tr data-testid="wallet-row">
+                    <td data-testid="wallet-id">@account.Id</td>
+                    <td data-testid="wallet-type">@account.Type</td>
+                    <td>@account.Currency</td>
+                    <td><span class="@StatusStyle.Badge(account.Status)">@account.Status</span></td>
+                    <td class="num" data-testid="wallet-balance">@MoneyFormatter.Format(account.BalanceMinor, account.Currency)</td>
+                    <td class="num" data-testid="wallet-held">@MoneyFormatter.Format(account.HeldMinor, account.Currency)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h2>Open a wallet</h2>
+@* The API decides which type a caller may open; the selects only offer the values it knows. *@
+<form @onsubmit="OpenAsync">
+    <label>Type
+        <select name="type" @bind="type">
+            <option value="CustomerWallet">Customer wallet</option>
+            <option value="MerchantWallet">Merchant wallet</option>
+        </select>
+    </label>
+    <label>Currency
+        <select name="currency" @bind="currency">
+            <option value="TRY">TRY</option>
+            <option value="EUR">EUR</option>
+            <option value="USD">USD</option>
+        </select>
+    </label>
+    <button type="submit" disabled="@Busy">Open wallet</button>
+</form>
+
+@code {
+    private readonly IdempotentAction openWallet = new();
+    private IReadOnlyList<Account>? accounts;
+    private string type = "CustomerWallet";
+    private string currency = "TRY";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A cosmetic default only; the API enforces which type each role may open.
+        var user = (await Authentication.GetAuthenticationStateAsync()).User;
+        if (user.IsInRole("merchant") && !user.IsInRole("customer")) type = "MerchantWallet";
+        await GuardAsync(LoadAsync);
+    }
+
+    private async Task LoadAsync() => accounts = await Api.ListAccountsAsync(Disposed);
+
+    private Task OpenAsync() => Busy
+        ? Task.CompletedTask
+        : GuardAsync(async () =>
+        {
+            var request = new OpenAccountRequest(type, currency);
+            await openWallet.RunAsync(key => Api.OpenAccountAsync(request, key, Disposed));
+            await LoadAsync();
+        });
+}

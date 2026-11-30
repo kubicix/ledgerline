@@ -958,7 +958,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T01: Blazor project with OIDC login
 
-- [ ] Done
+- [x] Done
 
 **Spec:** ADR 0004 (client `ledgerline-web`); `gateway.md` (CORS not needed for server-side calls). **Depends:** M2 complete (M5 optional).
 **Files:** Create `src/Web/Ledgerline.Web/` with `dotnet new blazor --interactivity Server --empty` (check the template options of the installed SDK), `Program.cs` (cookie plus OpenID Connect against Keycloak, authorization code with PKCE, save tokens, map realm roles), `Components/Layout/*`, `Components/Pages/{Home.razor,Login.razor}`; add `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.15. Add to the solution and to `Deployables`. `tests/Ledgerline.Web.Tests/` with bUnit (verify bUnit version, license, and .NET 10 support on nuget.org; add to ADR 0000).
@@ -968,7 +968,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T02: API client and wallets page
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T01.
 **Files:** `Api/{LedgerlineApi.cs,AccessTokenHandler.cs,Models.cs,ApiProblemException.cs}` (typed `HttpClient` to the gateway, bearer token from the user's session, problem details mapped to `ApiProblemException`, a fresh `Idempotency-Key` per user action that is kept for retries of that action), `Components/Pages/Wallets.razor` (list, open wallet). Tests `WalletsPageTests.cs`, `LedgerlineApiTests.cs` (stub `HttpMessageHandler`).
@@ -978,7 +978,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T03: Top-up and transfer pages with status polling
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T02.
 **Files:** `Components/Pages/{TopUp.razor,Transfer.razor}`, `Components/Shared/{PaymentStatus.razor,AmountInput.razor}` (`AmountInput` converts major-unit text to minor units without floating point: parse digits around the decimal separator), `Api/PaymentPoller.cs` (poll every 500 ms until final, 30 s limit).
@@ -988,7 +988,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T04: Merchant payment pages
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T03.
 **Files:** `Components/Pages/{Pay.razor,MerchantPayments.razor,PaymentDetail.razor}` (customer pays a merchant; merchant lists payments, captures fully or partially, voids, refunds; detail shows the timeline).
@@ -998,7 +998,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T05: Statements, notifications, admin pages
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T04. Statement and reconciliation pages need M5; if M5 is not done, build the statement page on `GET /api/accounts/{id}/entries` and skip the reconciliation page.
 **Files:** `Components/Pages/{Statement.razor,Notifications.razor,Admin/RiskRules.razor,Admin/Reconciliation.razor,Admin/Accounts.razor}` (admin pages visible only with role `admin`: edit rules, start and inspect reconciliation runs, freeze and unfreeze, trial balance).
@@ -1008,7 +1008,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T06: UI deployment and README
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T05.
 **Files:** `src/Web/Ledgerline.Web/Dockerfile`; `compose.yaml` (profile `ui`, host port 5100, matches the realm redirect URI); Helm `values.yaml` (service `web`, NodePort); `README.md` ("Demo UI" section with two screenshots in `docs/results/img/`, and a 60-second demo script: log in as `alice`, top up, pay `shop`, log in as `shop`, capture, refund).
@@ -1017,7 +1017,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T07 (optional, separate): Angular admin panel
 
-- [ ] Done or explicitly skipped
+- [x] Explicitly skipped (owner decision, 2026-11-28; see docs/m6-decisions.md)
 
 Only if the owner decides to target postings that ask for Angular. This task is a
 separate small project and does not block the definition of done.
@@ -1030,10 +1030,10 @@ separate small project and does not block the definition of done.
 
 ## Milestone 6 checklist
 
-- [ ] Blazor UI covers wallets, top-up, transfer, merchant payment, capture, void, refund, timeline (M6-T01 to M6-T04).
-- [ ] Admin pages cover risk rules, freeze, trial balance, reconciliation (M6-T05).
-- [ ] UI starts with the Compose `ui` profile (M6-T06). **DoD: one command**
-- [ ] Angular admin done or recorded as skipped (M6-T07).
+- [x] Blazor UI covers wallets, top-up, transfer, merchant payment, capture, void, refund, timeline (M6-T01 to M6-T04).
+- [x] Admin pages cover risk rules, freeze, trial balance, reconciliation (M6-T05).
+- [x] UI starts with the Compose `ui` profile (M6-T06). **DoD: one command**
+- [x] Angular admin recorded as skipped (M6-T07).
 
 ---
 

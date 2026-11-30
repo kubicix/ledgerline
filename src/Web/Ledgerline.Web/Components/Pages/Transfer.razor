@@ -1,0 +1,42 @@
+@page "/transfer"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits PaymentPageBase
+
+<PageTitle>Transfer</PageTitle>
+
+<h1>Transfer</h1>
+
+<PaymentFlow Wallets="Wallets" Problem="Problem" Payment="Payment" TimedOut="TimedOut" CanRefresh="CanRefresh" OnRefresh="RefreshAsync">
+    @* The API has no way to look up another user's wallet, so the destination is the wallet id as text (the Wallets page shows ids). *@
+    <form @onsubmit="TransferAsync">
+        <label>From <WalletPicker Wallets="Wallets!" @bind-Value="WalletId" /></label>
+        <label>To (wallet id) <input type="text" name="destination" autocomplete="off" size="40" @bind="destination" /></label>
+        <label>Amount <AmountInput @bind-Value="Amount" /></label>
+        <button type="submit" disabled="@Busy">Transfer</button>
+    </form>
+    @if (destinationError is not null)
+    {
+        <p class="problem" data-testid="destination-error">@destinationError</p>
+    }
+    @if (AmountError is not null)
+    {
+        <p class="problem" data-testid="amount-error">@AmountError</p>
+    }
+</PaymentFlow>
+
+@code {
+    private readonly IdempotentAction transfer = new();
+    private string destination = "";
+    private string? destinationError;
+
+    private Task TransferAsync()
+    {
+        // An id that is not a GUID cannot be sent as one; whether the wallet exists is for the API.
+        var destinationRead = Guid.TryParse(destination, out var to);
+        destinationError = destinationRead ? null : "Enter the destination wallet id, for example 0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e90.";
+        if (!TryReadForm(out var wallet, out var amount) || !destinationRead) return Task.CompletedTask;
+        var request = new TransferRequest(wallet.Id, to, amount, wallet.Currency);
+        return SendAsync(transfer, (key, ct) => Api.CreateTransferAsync(request, key, ct));
+    }
+}

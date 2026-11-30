@@ -57,6 +57,7 @@ public class ServiceIsolationTests
         typeof(Ledgerline.Reporting.Program).Assembly,
         typeof(Ledgerline.BankSimulator.Program).Assembly,
         typeof(Ledgerline.Gateway.Program).Assembly,
+        typeof(Ledgerline.Web.Program).Assembly,
     ];
 
     [Fact]
@@ -88,5 +89,16 @@ public class ServiceIsolationTests
                 .Where(forbidden.Contains)
                 .ShouldBeEmpty($"{assembly.GetName().Name} talks HTTP only");
         }
+    }
+
+    [Fact]
+    public void Web_does_not_reference_contracts_or_messaging()
+    {
+        string[] forbidden = ["Ledgerline.Contracts", "Ledgerline.BuildingBlocks.Messaging", "Ledgerline.BuildingBlocks.Messaging.Kafka"];
+
+        typeof(Ledgerline.Web.Program).Assembly.GetReferencedAssemblies()
+            .Select(r => r.Name!)
+            .Where(forbidden.Contains)
+            .ShouldBeEmpty("the UI calls the gateway over HTTP only");
     }
 }

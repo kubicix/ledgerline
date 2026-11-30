@@ -8,6 +8,7 @@
     <ProjectReference Include="../../src/Services/Reporting/Ledgerline.Reporting/Ledgerline.Reporting.csproj" />
     <ProjectReference Include="../../src/Services/BankSimulator/Ledgerline.BankSimulator/Ledgerline.BankSimulator.csproj" />
     <ProjectReference Include="../../src/Gateway/Ledgerline.Gateway/Ledgerline.Gateway.csproj" />
+    <ProjectReference Include="../../src/Web/Ledgerline.Web/Ledgerline.Web.csproj" />
     <ProjectReference Include="../Ledgerline.BuildingBlocks.Messaging.IntegrationTests/Ledgerline.BuildingBlocks.Messaging.IntegrationTests.csproj" />
     <ProjectReference Include="../Ledgerline.Payments.IntegrationTests/Ledgerline.Payments.IntegrationTests.csproj" />
     <ProjectReference Include="../Ledgerline.Accounts.IntegrationTests/Ledgerline.Accounts.IntegrationTests.csproj" />
