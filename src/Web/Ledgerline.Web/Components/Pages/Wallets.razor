@@ -1,19 +1,18 @@
 @page "/wallets"
 @attribute [Authorize]
 @rendermode InteractiveServer
-@inject LedgerlineApi Api
+@inherits ApiPageBase
 @inject AuthenticationStateProvider Authentication
-@inject NavigationManager Navigation
 
 <PageTitle>Wallets</PageTitle>
 
 <h1>Wallets</h1>
 
-<ProblemAlert Problem="problem" />
+<ProblemAlert Problem="Problem" />
 
 @if (accounts is null)
 {
-    @if (problem is null)
+    @if (Problem is null)
     {
         <p>Loading wallets...</p>
     }
@@ -26,12 +25,13 @@ else
 {
     <table>
         <thead>
-            <tr><th>Type</th><th>Currency</th><th>Status</th><th>Balance</th><th>Held</th></tr>
+            <tr><th>Id</th><th>Type</th><th>Currency</th><th>Status</th><th>Balance</th><th>Held</th></tr>
         </thead>
         <tbody>
             @foreach (var account in accounts)
             {
                 <tr data-testid="wallet-row">
+                    <td data-testid="wallet-id">@account.Id</td>
                     <td data-testid="wallet-type">@account.Type</td>
                     <td>@account.Currency</td>
                     <td>@account.Status</td>
@@ -59,16 +59,14 @@ else
             <option value="USD">USD</option>
         </select>
     </label>
-    <button type="submit" disabled="@busy">Open wallet</button>
+    <button type="submit" disabled="@Busy">Open wallet</button>
 </form>
 
 @code {
     private readonly IdempotentAction openWallet = new();
     private IReadOnlyList<Account>? accounts;
-    private ApiProblemException? problem;
     private string type = "CustomerWallet";
     private string currency = "TRY";
-    private bool busy;
 
     protected override async Task OnInitializedAsync()
     {
@@ -80,7 +78,7 @@ else
 
     private async Task LoadAsync() => accounts = await Api.ListAccountsAsync();
 
-    private Task OpenAsync() => busy
+    private Task OpenAsync() => Busy
         ? Task.CompletedTask
         : GuardAsync(async () =>
         {
@@ -88,27 +86,4 @@ else
             await openWallet.RunAsync(key => Api.OpenAccountAsync(request, key));
             await LoadAsync();
         });
-
-    /// <summary>One place for the error rules: an ended session means log in again; a problem is shown as a message.</summary>
-    private async Task GuardAsync(Func<Task> action)
-    {
-        problem = null;
-        busy = true;
-        try
-        {
-            await action();
-        }
-        catch (SessionExpiredException)
-        {
-            Navigation.RedirectToLogin();
-        }
-        catch (ApiProblemException error)
-        {
-            problem = error;
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
 }

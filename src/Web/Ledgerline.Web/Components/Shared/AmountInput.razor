@@ -1,0 +1,27 @@
+@* A text box for an amount in major units ("12.50"). It reports minor units through ValueChanged, or null while the text is empty or cannot be read; see AmountParser. *@
+<input type="text" name="@Name" inputmode="decimal" autocomplete="off" placeholder="0.00" value="@text"
+       class="@(invalid ? "invalid" : null)" aria-invalid="@(invalid ? "true" : null)" @onchange="ChangedAsync" />
+
+@code {
+    private string text = "";
+    private bool invalid;
+
+    /// <summary>The amount in minor units. The component owns the text; this is what it last reported.</summary>
+    [Parameter]
+    public long? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<long?> ValueChanged { get; set; }
+
+    [Parameter]
+    public string Name { get; set; } = "amount";
+
+    private async Task ChangedAsync(ChangeEventArgs change)
+    {
+        text = change.Value?.ToString() ?? "";
+        var parsed = AmountParser.TryParse(text, out var minor);
+        invalid = !parsed && !string.IsNullOrWhiteSpace(text);
+        Value = parsed ? minor : null;
+        await ValueChanged.InvokeAsync(Value);
+    }
+}

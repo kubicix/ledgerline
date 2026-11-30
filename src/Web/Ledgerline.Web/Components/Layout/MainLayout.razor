@@ -5,6 +5,8 @@
     <AuthorizeView>
         <Authorized>
             <a href="wallets">Wallets</a>
+            <a href="topup">Top up</a>
+            <a href="transfer">Transfer</a>
             <span>@context.User.Identity?.Name</span>
             <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
                 <AntiforgeryToken />

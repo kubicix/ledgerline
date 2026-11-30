@@ -1,4 +1,5 @@
 @* Shows an API problem as a message: title, detail and field errors. Never the raw body or an exception type. *@
+@inject NavigationManager Navigation
 @if (Problem is not null)
 {
     <div class="problem" role="alert" data-testid="problem">
@@ -6,6 +7,10 @@
         @if (!string.IsNullOrEmpty(Problem.Detail) && Problem.Detail != Problem.Title)
         {
             <span data-testid="problem-detail">@Problem.Detail</span>
+        }
+        @if (Problem.Status == 401)
+        {
+            <a href="@Navigation.LoginUrl()" data-enhance-nav="false" data-testid="problem-login">Log in again</a>
         }
         @if (Problem.Errors.Count > 0)
         {

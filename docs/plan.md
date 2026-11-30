@@ -978,7 +978,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T03: Top-up and transfer pages with status polling
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T02.
 **Files:** `Components/Pages/{TopUp.razor,Transfer.razor}`, `Components/Shared/{PaymentStatus.razor,AmountInput.razor}` (`AmountInput` converts major-unit text to minor units without floating point: parse digits around the decimal separator), `Api/PaymentPoller.cs` (poll every 500 ms until final, 30 s limit).

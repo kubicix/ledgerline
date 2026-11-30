@@ -1,0 +1,21 @@
+@* A select of the caller's wallets. The id is part of the text so it can be copied as a transfer destination. *@
+<select name="wallet" value="@Value" @onchange="ChangedAsync">
+    @foreach (var wallet in Wallets)
+    {
+        <option value="@wallet.Id">@wallet.Type @wallet.Currency @wallet.Id</option>
+    }
+</select>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Account> Wallets { get; set; } = [];
+
+    [Parameter]
+    public Guid Value { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> ValueChanged { get; set; }
+
+    private Task ChangedAsync(ChangeEventArgs change) =>
+        Guid.TryParse(change.Value?.ToString(), out var id) ? ValueChanged.InvokeAsync(id) : Task.CompletedTask;
+}

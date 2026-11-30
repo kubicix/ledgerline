@@ -49,9 +49,14 @@ public sealed class ApiProblemException : Exception
 
     internal static ApiProblemException Unreachable() => new(0, null, "The server could not be reached", "Try again in a moment.", null);
 
-    internal static ApiProblemException Generic(int status) => status == (int)HttpStatusCode.Forbidden
-        ? new ApiProblemException(status, null, "Forbidden", "Your account is not allowed to do this.", null)
-        : new ApiProblemException(status, null, "Request failed", $"The server answered with HTTP {status}.", null);
+    internal static ApiProblemException Generic(int status) => status switch
+    {
+        // A 401 is shown, not followed: the page offers a login link instead of redirecting, so a gateway that rejects
+        // every token cannot send the browser round a loop with the identity provider.
+        (int)HttpStatusCode.Unauthorized => new ApiProblemException(status, null, "The API did not accept your session", "Log in again to continue.", null),
+        (int)HttpStatusCode.Forbidden => new ApiProblemException(status, null, "Forbidden", "Your account is not allowed to do this.", null),
+        _ => new ApiProblemException(status, null, "Request failed", $"The server answered with HTTP {status}.", null)
+    };
 
     /// <summary>Reads an error answer. Only <c>application/problem+json</c> is parsed; anything else, or a body that does not parse, gives a generic problem.</summary>
     internal static async Task<ApiProblemException> FromResponseAsync(HttpResponseMessage response, CancellationToken ct)

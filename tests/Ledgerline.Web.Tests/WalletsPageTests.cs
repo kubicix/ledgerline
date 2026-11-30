@@ -1,13 +1,9 @@
 using System.Net;
-using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Bunit;
-using Bunit.TestDoubles;
 using Ledgerline.Web.Api;
-using Ledgerline.Web.Auth;
 using Ledgerline.Web.Components.Pages;
-using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
+using static Ledgerline.Web.Tests.PageTestSupport;
 
 namespace Ledgerline.Web.Tests;
 
@@ -33,6 +29,7 @@ public partial class WalletsPageTests
         rows[0].QuerySelector("[data-testid='wallet-balance']")!.TextContent.ShouldBe("123.45 TRY");
         rows[0].QuerySelector("[data-testid='wallet-held']")!.TextContent.ShouldBe("5.00 TRY");
         rows[0].QuerySelector("[data-testid='wallet-type']")!.TextContent.ShouldBe("CustomerWallet");
+        rows[0].QuerySelector("[data-testid='wallet-id']")!.TextContent.ShouldBe(FirstId);
         rows[1].QuerySelector("[data-testid='wallet-balance']")!.TextContent.ShouldBe("-0.05 EUR");
         rows[1].QuerySelector("[data-testid='wallet-held']")!.TextContent.ShouldBe("0.00 EUR");
         gateway.Requests.ShouldHaveSingleItem().Authorization.ShouldBe("Bearer access-of-sid-1");
@@ -183,14 +180,17 @@ public partial class WalletsPageTests
     }
 
     [Fact]
-    public void Rejected_token_401_sends_the_browser_to_login()
+    public void Rejected_token_401_shows_a_problem_with_a_login_link_and_does_not_navigate()
     {
         var gateway = new StubGateway().OnGet("/api/accounts", StubGateway.Status(HttpStatusCode.Unauthorized));
         using var context = CreateContext(gateway);
 
         var page = context.Render<Wallets>();
 
-        page.WaitForAssertion(() => Redirects(context).Single().Uri.ShouldBe("authentication/login?returnUrl=%2Fwallets"));
+        page.WaitForAssertion(() => page.Find("[data-testid='problem-title']").TextContent.ShouldBe("The API did not accept your session"));
+        page.Find("[data-testid='problem-login']").GetAttribute("href").ShouldBe("authentication/login?returnUrl=%2Fwallets");
+        Redirects(context).ShouldBeEmpty();
+        gateway.To(HttpMethod.Get, "/api/accounts").Count.ShouldBe(1);
     }
 
     [Fact]
@@ -210,8 +210,10 @@ public partial class WalletsPageTests
     {
         var gateway = new StubGateway()
             .OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "[]"))
-            .OnPost("/api/accounts", StubGateway.Status(HttpStatusCode.Unauthorized));
-        using var context = CreateContext(gateway);
+            .OnPost("/api/accounts", StubGateway.Json(HttpStatusCode.Created, StubGateway.AccountJson(FirstId, "TRY", 0)));
+        var requests = 0;
+        // The token is there for the first call (the list) and gone for the second (the open): the session ended meanwhile.
+        using var context = CreateContext(gateway, tokens: new FakeTokenProvider(_ => Interlocked.Increment(ref requests) == 1 ? "access" : null));
         var page = context.Render<Wallets>();
         page.WaitForAssertion(() => page.Find("[data-testid='no-wallets']"));
 
@@ -219,22 +221,6 @@ public partial class WalletsPageTests
 
         page.WaitForAssertion(() => Redirects(context).Length.ShouldBe(1));
         Redirects(context).Single().Options.ForceLoad.ShouldBeTrue();
-    }
-
-    /// <summary>The navigations the page started: newest first, without the first one that put the browser on /wallets.</summary>
-    private static NavigationHistory[] Redirects(BunitContext context) =>
-        ((BunitNavigationManager)context.Services.GetRequiredService<NavigationManager>()).History.SkipLast(1).ToArray();
-
-    private static BunitContext CreateContext(StubGateway gateway, FakeTokenProvider? tokens = null, string? sessionId = "sid-1", string[]? roles = null)
-    {
-        var context = new BunitContext();
-        var authorization = context.AddAuthorization();
-        authorization.SetAuthorized("alice");
-        if (roles is not null) authorization.SetRoles(roles);
-        if (sessionId is not null) authorization.SetClaims(new Claim(AuthClaims.SessionId, sessionId));
-        context.Services.AddSingleton<IUserTokenProvider>(tokens ?? new FakeTokenProvider(session => "access-of-" + session));
-        context.Services.AddLedgerlineApi(new Uri("http://gateway.test")).ConfigurePrimaryHttpMessageHandler(() => gateway);
-        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/wallets");
-        return context;
+        gateway.To(HttpMethod.Post, "/api/accounts").ShouldBeEmpty();
     }
 }

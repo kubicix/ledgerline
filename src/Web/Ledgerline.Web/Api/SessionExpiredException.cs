@@ -1,8 +1,9 @@
 namespace Ledgerline.Web.Api;
 
 /// <summary>
-/// The user has no usable session: no session id, no access token (ended session or failed refresh), or the gateway
-/// rejected the token with 401. Nothing was sent, or what was sent was refused. A page sends the browser to the login
-/// endpoint. The message never carries a token.
+/// The user has no usable session: no session id, or no access token (ended session or failed refresh). Nothing was
+/// sent. A page sends the browser to the login endpoint. A 401 from the gateway is not this exception: it is an
+/// <see cref="ApiProblemException"/> that the page shows with a login link, so a rejected token cannot loop. The message
+/// never carries a token.
 /// </summary>
 public sealed class SessionExpiredException() : Exception("The session has ended. Log in again.");

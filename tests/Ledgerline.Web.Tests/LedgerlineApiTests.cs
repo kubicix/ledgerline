@@ -8,6 +8,7 @@ namespace Ledgerline.Web.Tests;
 public class LedgerlineApiTests
 {
     private const string AccountId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e90";
+    private const string PaymentId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e50";
 
     [Fact]
     public async Task Client_resolved_through_di_sends_the_bearer_token_of_the_circuit_session()
@@ -72,14 +73,17 @@ public class LedgerlineApiTests
     }
 
     [Fact]
-    public async Task Gateway_401_is_treated_as_an_expired_session()
+    public async Task Gateway_401_is_a_non_retryable_problem_and_not_an_expired_session()
     {
         var gateway = new StubGateway().OnGet("/api/accounts", StubGateway.Status(HttpStatusCode.Unauthorized));
-        await using var provider = Build(gateway, new FakeTokenProvider(_ => "access"));
-        using var scope = provider.CreateScope();
-        Authenticate(scope, "sid-1");
+        var api = Client(gateway);
 
-        await Should.ThrowAsync<SessionExpiredException>(() => scope.ServiceProvider.GetRequiredService<LedgerlineApi>().ListAccountsAsync(TestContext.Current.CancellationToken));
+        var error = await Should.ThrowAsync<ApiProblemException>(() => api.ListAccountsAsync(TestContext.Current.CancellationToken));
+
+        error.Status.ShouldBe(401);
+        error.Title.ShouldBe("The API did not accept your session");
+        error.IsRetryable.ShouldBeFalse();
+        gateway.Requests.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -221,7 +225,82 @@ public class LedgerlineApiTests
         gateway.Requests.ShouldHaveSingleItem().IdempotencyKey.ShouldBeNull();
     }
 
-    private static LedgerlineApi Client(StubGateway gateway)
+    [Fact]
+    public async Task Success_with_an_empty_body_is_a_generic_problem_with_the_status()
+    {
+        var gateway = new StubGateway().OnGet("/api/accounts", StubGateway.Status(HttpStatusCode.OK));
+
+        var error = await Should.ThrowAsync<ApiProblemException>(() => Client(gateway).ListAccountsAsync(TestContext.Current.CancellationToken));
+
+        (error.Status, error.Title).ShouldBe((200, "Request failed"));
+    }
+
+    [Fact]
+    public async Task Success_with_a_malformed_json_body_is_a_generic_problem_without_the_body()
+    {
+        var gateway = new StubGateway().OnGet("/api/accounts", StubGateway.Json(HttpStatusCode.OK, "{not json"));
+
+        var error = await Should.ThrowAsync<ApiProblemException>(() => Client(gateway).ListAccountsAsync(TestContext.Current.CancellationToken));
+
+        (error.Status, error.Title).ShouldBe((200, "Request failed"));
+        error.Message.ShouldNotContain("not json");
+    }
+
+    [Fact]
+    public async Task Success_with_a_body_of_the_wrong_media_type_is_a_generic_problem()
+    {
+        var gateway = new StubGateway().OnGet("/api/accounts", () => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html></html>", System.Text.Encoding.UTF8, "text/html")
+        });
+
+        var error = await Should.ThrowAsync<ApiProblemException>(() => Client(gateway).ListAccountsAsync(TestContext.Current.CancellationToken));
+
+        error.Status.ShouldBe(200);
+    }
+
+    [Fact]
+    public async Task Create_top_up_posts_the_body_with_the_key_and_reads_the_payment()
+    {
+        var gateway = new StubGateway().OnPost("/api/topups", StubGateway.Json(HttpStatusCode.Accepted, StubGateway.PaymentJson(PaymentId, "Processing")));
+
+        var payment = await Client(gateway).CreateTopUpAsync(new TopUpRequest(Guid.Parse(AccountId), 1250, "TRY", "tok_ok"), "key-1", TestContext.Current.CancellationToken);
+
+        payment.Id.ShouldBe(Guid.Parse(PaymentId));
+        (payment.Kind, payment.Status, payment.AmountMinor, payment.Currency, payment.SourceAccountId).ShouldBe(("TopUp", "Processing", 1250L, "TRY", null));
+        payment.FailureReason.ShouldBeNull();
+        payment.Timeline.ShouldHaveSingleItem().Step.ShouldBe("RiskCheck");
+        var request = gateway.Requests.ShouldHaveSingleItem();
+        request.IdempotencyKey.ShouldBe("key-1");
+        request.Body.ShouldBe($$"""{"accountId":"{{AccountId}}","amountMinor":1250,"currency":"TRY","cardToken":"tok_ok"}""");
+    }
+
+    [Fact]
+    public async Task Create_transfer_posts_the_body_with_the_key()
+    {
+        var gateway = new StubGateway().OnPost("/api/transfers", StubGateway.Json(HttpStatusCode.Accepted, StubGateway.PaymentJson(PaymentId, "Processing", kind: "Transfer", sourceId: AccountId)));
+        var to = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e99";
+
+        var payment = await Client(gateway).CreateTransferAsync(new TransferRequest(Guid.Parse(AccountId), Guid.Parse(to), 500, "EUR"), "key-2", TestContext.Current.CancellationToken);
+
+        payment.SourceAccountId.ShouldBe(Guid.Parse(AccountId));
+        var request = gateway.Requests.ShouldHaveSingleItem();
+        request.IdempotencyKey.ShouldBe("key-2");
+        request.Body.ShouldBe($$"""{"fromAccountId":"{{AccountId}}","toAccountId":"{{to}}","amountMinor":500,"currency":"EUR"}""");
+    }
+
+    [Fact]
+    public async Task Get_payment_reads_the_failure_reason_and_sends_no_key()
+    {
+        var gateway = new StubGateway().OnGet("/api/payments/" + PaymentId, StubGateway.Json(HttpStatusCode.OK, StubGateway.PaymentJson(PaymentId, "Failed", failureReason: "Insufficient funds.")));
+
+        var payment = await Client(gateway).GetPaymentAsync(Guid.Parse(PaymentId), TestContext.Current.CancellationToken);
+
+        (payment.Status, payment.FailureReason).ShouldBe(("Failed", "Insufficient funds."));
+        gateway.Requests.ShouldHaveSingleItem().IdempotencyKey.ShouldBeNull();
+    }
+
+    internal static LedgerlineApi Client(StubGateway gateway)
     {
         var provider = Build(gateway, new FakeTokenProvider(_ => "access"));
         var scope = provider.CreateScope();

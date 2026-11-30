@@ -32,3 +32,11 @@ h1:focus {
     color: #b32121;
     margin: 0.5rem 0;
 }
+
+.payment-status {
+    margin: 1rem 0;
+}
+
+form label {
+    margin-right: 1rem;
+}
