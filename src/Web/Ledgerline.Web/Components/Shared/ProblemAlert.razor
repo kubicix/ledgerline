@@ -1,0 +1,25 @@
+@* Shows an API problem as a message: title, detail and field errors. Never the raw body or an exception type. *@
+@if (Problem is not null)
+{
+    <div class="problem" role="alert" data-testid="problem">
+        <strong data-testid="problem-title">@Problem.Title</strong>
+        @if (!string.IsNullOrEmpty(Problem.Detail) && Problem.Detail != Problem.Title)
+        {
+            <span data-testid="problem-detail">@Problem.Detail</span>
+        }
+        @if (Problem.Errors.Count > 0)
+        {
+            <ul>
+                @foreach (var (field, messages) in Problem.Errors)
+                {
+                    <li data-testid="problem-field">@field: @string.Join(" ", messages)</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public ApiProblemException? Problem { get; set; }
+}

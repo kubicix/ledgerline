@@ -4,6 +4,7 @@
     <a href="">Ledgerline</a>
     <AuthorizeView>
         <Authorized>
+            <a href="wallets">Wallets</a>
             <span>@context.User.Identity?.Name</span>
             <form method="post" action="@AuthenticationEndpoints.LogoutPath" data-enhance="false">
                 <AntiforgeryToken />

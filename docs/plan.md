@@ -968,7 +968,7 @@ The UI is a demo client. Keep it small. No business rules in the UI.
 
 ### M6-T02: API client and wallets page
 
-- [ ] Done
+- [x] Done
 
 **Depends:** M6-T01.
 **Files:** `Api/{LedgerlineApi.cs,AccessTokenHandler.cs,Models.cs,ApiProblemException.cs}` (typed `HttpClient` to the gateway, bearer token from the user's session, problem details mapped to `ApiProblemException`, a fresh `Idempotency-Key` per user action that is kept for retries of that action), `Components/Pages/Wallets.razor` (list, open wallet). Tests `WalletsPageTests.cs`, `LedgerlineApiTests.cs` (stub `HttpMessageHandler`).

@@ -27,3 +27,8 @@ h1:focus {
 .role {
     margin-right: 0.5rem;
 }
+
+.problem {
+    color: #b32121;
+    margin: 0.5rem 0;
+}
