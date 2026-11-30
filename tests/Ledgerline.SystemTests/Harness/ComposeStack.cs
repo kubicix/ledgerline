@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Ledgerline.Testing;
+using Npgsql;
 
 // The two stack shapes publish the same host ports, so only one Compose project may be up at a time: the collections run
 // one after another, never in parallel.
@@ -244,6 +245,10 @@ public sealed class ComposeStack : IAsyncDisposable
             return false;
         }
         StartedStacks.TryRemove(new KeyValuePair<string, ComposeStack>(Shape.ProjectName, this));
+        // Both shapes publish Postgres on localhost:5432 and the harness uses the same connection strings for both, so
+        // idle pooled connections now point at the server that was just shut down. Drop them before the next stack's
+        // queries reuse them (57P01 "terminating connection due to administrator command" or a broken pipe).
+        NpgsqlConnection.ClearAllPools();
         return true;
     }
 
