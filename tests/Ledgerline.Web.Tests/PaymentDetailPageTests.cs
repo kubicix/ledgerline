@@ -198,7 +198,9 @@ public class PaymentDetailPageTests
         page.Find("[data-testid='detail-id']").TextContent.ShouldBe(otherId);
         var rendersBefore = page.RenderCount;
         release.SetResult();
-        // The late answer ends the first load, which re-renders the page; by then it must have changed nothing.
+        // First the stub reports that the late answer was handed back; the first load then ends and the page re-renders.
+        // By then it must have changed nothing.
+        page.WaitForAssertion(() => gateway.Returned(HttpMethod.Get, PaymentPath).ShouldBe(1));
         page.WaitForAssertion(() => page.RenderCount.ShouldBeGreaterThan(rendersBefore));
 
         page.Find("[data-testid='detail-id']").TextContent.ShouldBe(otherId);
@@ -206,6 +208,36 @@ public class PaymentDetailPageTests
         page.FindAll("[data-testid='refund-row']").ShouldBeEmpty();
         page.FindAll("[data-testid='problem']").ShouldBeEmpty();
         gateway.To(HttpMethod.Get, RefundsPath).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Two_overlapping_loads_of_the_same_payment_show_each_refund_once()
+    {
+        var otherId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e51";
+        var otherPath = "/api/payments/" + otherId;
+        var release = new TaskCompletionSource();
+        // The first request for the payment is held; the second (after a trip to another payment and back) is not.
+        var gateway = new StubGateway()
+            .OnGet(PaymentPath, Json(HttpStatusCode.OK, MerchantPaymentJson(PaymentId, "Captured", 10000, 10000, 2500)))
+            .Hold(HttpMethod.Get, PaymentPath, release.Task, Task.CompletedTask)
+            .OnGet(RefundsPath, Json(HttpStatusCode.OK, PageJson(null, RefundJson(RefundId, PaymentId, 2500, "Completed"))))
+            .OnGet(otherPath, Json(HttpStatusCode.OK, MerchantPaymentJson(otherId, "Voided")))
+            .OnGet(otherPath + "/refunds", Json(HttpStatusCode.OK, PageJson(null)));
+        using var context = CreateContext(gateway, "/payments/" + PaymentId);
+        var page = Render(context);
+        page.WaitForAssertion(() => gateway.To(HttpMethod.Get, PaymentPath).Count.ShouldBe(1));
+        page.Render(parameters => parameters.Add(component => component.Id, Guid.Parse(otherId)));
+        page.WaitForAssertion(() => page.Find("[data-testid='detail-id']").TextContent.ShouldBe(otherId));
+        page.Render(parameters => parameters.Add(component => component.Id, Guid.Parse(PaymentId)));
+        page.WaitForAssertion(() => page.FindAll("[data-testid='refund-row']").Count.ShouldBe(1));
+        var rendersBefore = page.RenderCount;
+
+        release.SetResult();
+        page.WaitForAssertion(() => gateway.Returned(HttpMethod.Get, PaymentPath).ShouldBe(2));
+        page.WaitForAssertion(() => page.RenderCount.ShouldBeGreaterThan(rendersBefore));
+
+        page.FindAll("[data-testid='refund-row']").Count.ShouldBe(1);
+        gateway.To(HttpMethod.Get, RefundsPath).ShouldHaveSingleItem();
     }
 
     [Fact]

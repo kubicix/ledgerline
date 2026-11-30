@@ -44,6 +44,7 @@ else
         }
 
         <h2>Runs</h2>
+        <button type="button" class="secondary" data-testid="runs-refresh" disabled="@Busy" @onclick="RefreshAsync">Refresh</button>
         @if (runs.Count == 0)
         {
             <p data-testid="no-runs">No runs yet.</p>
@@ -143,6 +144,8 @@ else
         accepted = null;
         await LoadRunsAsync(null);
     });
+
+    private Task RefreshAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRunsAsync(null));
 
     private Task LoadMoreAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRunsAsync(nextCursor));
 

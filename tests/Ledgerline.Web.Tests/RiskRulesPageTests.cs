@@ -157,6 +157,40 @@ public class RiskRulesPageTests
     }
 
     [Fact]
+    public void Clicking_Edit_again_on_the_open_rule_keeps_what_the_input_shows()
+    {
+        var gateway = Gateway().On(HttpMethod.Put, RulesPath + "/" + MaxSingleId,
+            Json(HttpStatusCode.OK, RuleJson(MaxSingleId, "MaxSingleAmount", "TRY", thresholdMinor: 123_450)));
+        using var context = CreateContext(gateway, "/admin/risk-rules");
+        var page = context.Render<RiskRules>();
+        page.WaitForAssertion(() => page.Find($"tr[data-rule-id='{MaxSingleId}'] button[data-testid='rule-edit']"));
+        page.Find($"tr[data-rule-id='{MaxSingleId}'] button[data-testid='rule-edit']").Click();
+        page.Find("input[name='threshold']").Change("1234.50");
+
+        page.Find($"tr[data-rule-id='{MaxSingleId}'] button[data-testid='rule-edit']").Click();
+        page.Find("input[name='threshold']").GetAttribute("value").ShouldBe("1234.50");
+        page.Find("button[data-testid='rule-save']").Click();
+
+        page.WaitForAssertion(() => gateway.To(HttpMethod.Put, RulesPath + "/" + MaxSingleId).Count.ShouldBe(1));
+        gateway.To(HttpMethod.Put, RulesPath + "/" + MaxSingleId).Single().Body.ShouldBe("""{"thresholdMinor":123450,"enabled":true}""");
+    }
+
+    [Fact]
+    public void The_kind_of_a_rule_is_shown_and_all_when_it_has_none()
+    {
+        var rules = """{"items":[""" + string.Join(",",
+            RuleJson(MaxSingleId, "MaxSingleAmount", "TRY", thresholdMinor: 5_000_000, kind: "MerchantPayment"),
+            RuleJson(DailyId, "DailyAmountLimit", "TRY", thresholdMinor: 20_000_000)) + "]}";
+        using var context = CreateContext(new StubGateway().OnGet(RulesPath, Json(HttpStatusCode.OK, rules)), "/admin/risk-rules");
+
+        var page = context.Render<RiskRules>();
+
+        page.WaitForAssertion(() => page.FindAll("tr[data-testid='rule-row']").Count.ShouldBe(2));
+        page.FindAll("[data-testid='rule-kind']").Select(cell => cell.TextContent).ShouldBe(["MerchantPayment", "all"]);
+        page.Find("thead").TextContent.ShouldContain("Kind");
+    }
+
+    [Fact]
     public void Cancel_closes_the_form_without_a_request()
     {
         var gateway = Gateway();

@@ -21,13 +21,14 @@ else
 {
     <table>
         <thead>
-            <tr><th>Code</th><th>Currency</th><th>Parameters</th><th>Enabled</th><th></th></tr>
+            <tr><th>Code</th><th>Kind</th><th>Currency</th><th>Parameters</th><th>Enabled</th><th></th></tr>
         </thead>
         <tbody>
             @foreach (var rule in rules)
             {
                 <tr data-testid="rule-row" data-rule-id="@rule.Id">
                     <td data-testid="rule-code">@rule.Code</td>
+                    <td data-testid="rule-kind">@(rule.Kind ?? "all")</td>
                     <td>@rule.Currency</td>
                     <td data-testid="rule-parameters">@Describe(rule)</td>
                     <td data-testid="rule-enabled">@(rule.Enabled ? "Yes" : "No")</td>
@@ -90,6 +91,9 @@ else
 
     private void Edit(RiskRule rule)
     {
+        // The form of this rule is already open: its input keeps its own text, so resetting the bound values here would
+        // make Save send something other than what the screen shows.
+        if (editing?.Id == rule.Id) return;
         editing = rule;
         ruleError = null;
         threshold = rule.ThresholdMinor;

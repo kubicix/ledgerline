@@ -17,7 +17,9 @@ internal sealed class StubGateway : HttpMessageHandler
 {
     private readonly Dictionary<string, List<Func<HttpResponseMessage>>> script = [];
     private readonly Dictionary<string, int> used = [];
-    private readonly Dictionary<string, Task> holds = [];
+    private readonly Dictionary<string, Task[]> holds = [];
+    private readonly Dictionary<string, int> held = [];
+    private readonly Dictionary<string, int> returned = [];
     private readonly List<RecordedRequest> requests = [];
 
     public IReadOnlyList<RecordedRequest> Requests
@@ -38,11 +40,20 @@ internal sealed class StubGateway : HttpMessageHandler
 
     public StubGateway OnPost(string path, params Func<HttpResponseMessage>[] responses) => On(HttpMethod.Post, path, responses);
 
-    /// <summary>Holds every answer of a route until <paramref name="until"/> completes (the request is recorded at once). For tests of calls that overlap.</summary>
-    public StubGateway Hold(HttpMethod method, string path, Task until)
+    /// <summary>
+    /// Holds the answers of a route: the n-th request waits for the n-th task (the last task serves every later request),
+    /// and every request is recorded at once. For tests of calls that overlap; pass <see cref="Task.CompletedTask"/> for a request that must not wait.
+    /// </summary>
+    public StubGateway Hold(HttpMethod method, string path, params Task[] untilByRequest)
     {
-        holds[Route(method, path)] = until;
+        holds[Route(method, path)] = untilByRequest;
         return this;
+    }
+
+    /// <summary>How many answers of a route have been handed back to the caller so far.</summary>
+    public int Returned(HttpMethod method, string path)
+    {
+        lock (returned) return returned.GetValueOrDefault(Route(method, path));
     }
 
     public IReadOnlyList<RecordedRequest> To(HttpMethod method, string path) =>
@@ -55,7 +66,16 @@ internal sealed class StubGateway : HttpMessageHandler
             request.Headers.TryGetValues("Idempotency-Key", out var keys) ? string.Join(",", keys) : null, body);
         lock (requests) requests.Add(recorded);
         var route = Route(recorded.Method, recorded.PathAndQuery);
-        if (holds.TryGetValue(route, out var hold)) await hold.WaitAsync(cancellationToken);
+        if (holds.TryGetValue(route, out var gates))
+        {
+            int position;
+            lock (held)
+            {
+                held.TryGetValue(route, out position);
+                held[route] = position + 1;
+            }
+            await gates[Math.Min(position, gates.Length - 1)].WaitAsync(cancellationToken);
+        }
         if (!script.TryGetValue(route, out var responses)) return new HttpResponseMessage(HttpStatusCode.InternalServerError);
         int index;
         lock (used)
@@ -63,7 +83,9 @@ internal sealed class StubGateway : HttpMessageHandler
             used.TryGetValue(route, out index);
             used[route] = index + 1;
         }
-        return responses[Math.Min(index, responses.Count - 1)]();
+        var response = responses[Math.Min(index, responses.Count - 1)]();
+        lock (returned) returned[route] = returned.GetValueOrDefault(route) + 1;
+        return response;
     }
 
     private static string Route(HttpMethod method, string path) => method.Method + " " + path;

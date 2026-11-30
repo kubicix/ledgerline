@@ -28,7 +28,11 @@ public static class AuthenticationSetup
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
             })
-            .AddCookie(options => options.Events.OnValidatePrincipal = ValidatePrincipalAsync)
+            .AddCookie(options =>
+            {
+                options.Events.OnValidatePrincipal = ValidatePrincipalAsync;
+                options.AccessDeniedPath = "/access-denied";
+            })
             .AddOpenIdConnect(options =>
             {
                 options.Authority = configuration["Auth:Authority"] ?? throw new InvalidOperationException("Auth:Authority is required.");

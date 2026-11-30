@@ -127,6 +127,21 @@ public class ReconciliationPageTests
     }
 
     [Fact]
+    public void Refresh_reloads_the_run_list()
+    {
+        var gateway = new StubGateway()
+            .OnGet(RunsPath, Json(HttpStatusCode.OK, PageJson(null)), Json(HttpStatusCode.OK, PageJson(null, RunJson("2026-11-13", "Running"))));
+        using var context = CreateContext(gateway, "/admin/reconciliation");
+        var page = context.Render<Reconciliation>();
+        page.WaitForAssertion(() => page.Find("[data-testid='no-runs']"));
+
+        page.Find("button[data-testid='runs-refresh']").Click();
+
+        page.WaitForAssertion(() => RunDates(page).ShouldBe(["2026-11-13"]));
+        gateway.To(HttpMethod.Get, RunsPath).Count.ShouldBe(2);
+    }
+
+    [Fact]
     public void A_date_the_api_rejects_is_shown_as_the_apis_problem()
     {
         var gateway = new StubGateway()

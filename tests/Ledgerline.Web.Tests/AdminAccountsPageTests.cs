@@ -6,7 +6,7 @@ using static Ledgerline.Web.Tests.StubGateway;
 
 namespace Ledgerline.Web.Tests;
 
-public class AccountsPageTests
+public class AdminAccountsPageTests
 {
     private const string AccountId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e90";
     private const string OtherAccountId = "0193a7f2-6c1e-7b3a-9d2e-5f8a1c4b7e91";

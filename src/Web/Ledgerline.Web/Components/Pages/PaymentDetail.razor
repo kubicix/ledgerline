@@ -104,6 +104,7 @@ else
     private readonly List<Refund> refunds = [];
     private string? nextRefundCursor;
     private Guid loadedId;
+    private int loadGeneration;
 
     [Parameter]
     public Guid Id { get; set; }
@@ -115,8 +116,9 @@ else
 
     private async Task LoadAsync()
     {
-        // The route may move to another payment while this load is running; an answer for a payment that is no longer
-        // the current one is dropped, so it can neither replace the page nor show its failure.
+        // Loads can overlap (the route moves to another payment and back, or Reload is pressed while an old load ends).
+        // Only the latest load may change the page: an answer, or a failure, of any earlier one is dropped.
+        var generation = ++loadGeneration;
         var id = Id;
         // Keep the page on screen while it reloads the same payment; clear it only when another payment is opened.
         if (id != loadedId) payment = null;
@@ -126,22 +128,22 @@ else
         try
         {
             var loaded = await Api.GetPaymentAsync(id, Disposed);
-            if (id != Id) return;
+            if (generation != loadGeneration) return;
             payment = loaded;
-            await LoadRefundsAsync(id, null);
+            await LoadRefundsAsync(id, generation, null);
         }
-        catch (ApiProblemException) when (id != Id)
+        catch (ApiProblemException) when (generation != loadGeneration)
         {
-            // A failure of a payment that is no longer shown.
+            // A failure of a load that is no longer the current one.
         }
     }
 
-    private Task LoadMoreRefundsAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRefundsAsync(Id, nextRefundCursor));
+    private Task LoadMoreRefundsAsync() => Busy ? Task.CompletedTask : GuardAsync(() => LoadRefundsAsync(Id, loadGeneration, nextRefundCursor));
 
-    private async Task LoadRefundsAsync(Guid id, string? cursor)
+    private async Task LoadRefundsAsync(Guid id, int generation, string? cursor)
     {
         var page = await Api.ListRefundsAsync(id, cursor, Disposed);
-        if (id != Id) return;
+        if (generation != loadGeneration) return;
         refunds.AddRange(page.Items);
         nextRefundCursor = page.NextCursor;
     }
