@@ -268,6 +268,19 @@ Telemetry is disposable. Its collector can exceed the 4 GiB limit under steady l
 Kubernetes then restarts the otel-lgtm container. No service readiness check depends on otel-lgtm: with the otel-lgtm
 pod deleted and recreated, every service stayed `Ready` and the API kept answering.
 
+## Health probes and shutdown
+
+Every service has the same three probes, rendered from one template:
+
+| Probe | Endpoint | Settings | Meaning |
+|---|---|---|---|
+| Startup | `GET /health/live` | every 2 s, 30 failures allowed | Gives a slow first start up to 60 s before liveness begins |
+| Liveness | `GET /health/live` | every 10 s, 3 failures | The process answers; it never checks a dependency |
+| Readiness | `GET /health/ready` | every 5 s, 3 failures | Accounts, Payments, Risk, Notifications: the service's own database and the RabbitMQ connection. BankSimulator: its own database only. Gateway: Keycloak signing keys fetched once. Never another service |
+
+On shutdown a pod sleeps 5 s in a `preStop` hook, so the endpoint lists catch up, and reports `503` on `/health/ready`
+from the start of the shutdown. It then finishes the messages in flight within a termination grace period of 30 s.
+
 ## Resilience
 
 ```bash

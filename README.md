@@ -13,22 +13,31 @@ communicate through RabbitMQ with a transactional outbox and inbox.
 > compliant, and is not banking experience. At this size I would build it as a
 > modular monolith; see [When would I build this as a monolith?](docs/when-monolith.md)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-core-dark.svg">
+  <img src="docs/diagrams/architecture-core.svg" alt="Ledgerline core services: a client calls the YARP gateway with Keycloak tokens; Payments and Accounts and Ledger exchange saga commands and ledger replies over RabbitMQ, with Risk, Notifications and a simulated bank alongside. Each service owns its PostgreSQL database.">
+</picture>
+
 **Contents:** [Status](#status) · [Quick start](#quick-start) · [Architecture](#architecture) ·
 [Decisions](#decisions) · [Failure scenarios](#failure-scenarios) · [Measurements](#measurements) ·
 [Run on Kubernetes](#run-on-kubernetes) · [Phase 2](#phase-2-event-stream-read-model-reconciliation) ·
-[Demo UI](#demo-ui) · [Security scans in CI](#security-scans-in-ci) · [Repository layout](#repository-layout)
+[Demo UI](#demo-ui) · [Security scans in CI](#security-scans-in-ci) ·
+[Monolith?](#when-would-i-build-this-as-a-monolith) · [Production](#what-i-would-do-differently-in-production) ·
+[Repository layout](#repository-layout)
 
 ## Status
 
-| Milestone | Scope | State |
+All six milestones are done and verified locally.
+
+| Milestone | Scope | Verified by |
 |---|---|---|
-| Design | Design, specs, ADRs, plan, walking skeleton | Done |
-| M1 | Accounts and Ledger, Payments, RabbitMQ, outbox and inbox, one command | Implemented and locally verified |
-| M2 | Sagas with compensation, Risk, Notifications, gateway, auth | Implemented, reviewed, 505 tests passing; [integration record](https://github.com/kubicix/ledgerline/pull/2) |
-| M3 | Failure-scenario tests, k6, OpenTelemetry dashboards, CI security scans | Implemented, reviewed and merged to `main` ([integration record](https://github.com/kubicix/ledgerline/pull/3)) |
-| M4 | Kubernetes with Helm and health checks | Implemented and reviewed; the cluster deploy, smoke flow and pod-deletion and rolling-restart resilience checks were verified on a local kind cluster |
-| M5 | Kafka event stream, MongoDB read model, reconciliation job | Implemented; Phase 2 runs on Compose (profile `phase2` with `compose.phase2.yaml`) and on kind (`phase2.enabled`), verified locally by its system tests and a fresh kind install |
-| M6 | Blazor UI | Implemented: a thin Blazor demo UI on Compose (profile `ui`) and kind (`ui.enabled`), see [Demo UI](#demo-ui). The Angular admin panel was skipped by the owner's decision |
+| Design | Design, specs, ADRs, plan, walking skeleton | Review |
+| M1 | Accounts and Ledger, Payments, RabbitMQ, outbox and inbox, one command | Smoke flow on Compose |
+| M2 | Sagas with compensation, Risk, Notifications, gateway, auth | 505 tests; [integration record](https://github.com/kubicix/ledgerline/pull/2) |
+| M3 | Failure-scenario tests, k6, OpenTelemetry dashboards, CI security scans | [Integration record](https://github.com/kubicix/ledgerline/pull/3) |
+| M4 | Kubernetes with Helm and health checks | Deploy, smoke flow, pod deletion and rolling restart on a local kind cluster |
+| M5 | Kafka event stream, MongoDB read model, reconciliation job | Phase 2 system tests on Compose and a fresh kind install |
+| M6 | Blazor demo UI | Compose profile `ui` and kind `ui.enabled`, see [Demo UI](#demo-ui). The Angular admin panel was dropped by the owner's decision |
 
 Accounts, Payments, Risk, Notifications, BankSimulator and Gateway run together.
 Redis supports idempotency and Risk velocity windows; Keycloak issues JWTs.
@@ -58,12 +67,6 @@ delivery. Local data survives
 `down`. To run infrastructure alone, use `docker compose up -d`.
 Mailpit uses a persistent local database volume so a restart preserves the email
 evidence used by repeated smoke runs.
-
-For a complete first M2 verification, stop an earlier demo stack and use a fresh
-project, for example `docker compose -p ledgerline-m2-demo --profile app up --build -d --wait`.
-This preserves the earlier project's volumes and exercises new flows rather than
-replaying earlier milestone resources. Use the same `-p ledgerline-m2-demo` on
-subsequent Compose commands for that demo.
 
 Compose runs migration jobs before starting each application. Applications run as
 non-root users and expose anonymous `/health/live` and `/health/ready` endpoints;
@@ -95,44 +98,9 @@ dotnet test --solution Ledgerline.slnx --max-parallel-test-modules 1
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Browser -->|session cookie| WebUI[Web UI, Blazor]
-    WebUI -->|JWT| Gateway
-    Client -->|JWT| Gateway
-    Keycloak -->|signing keys| Gateway
-    Gateway --> Accounts
-    Gateway --> Payments
-    Gateway --> Risk
-    Gateway --> Notifications
-    Accounts -->|events and replies via outbox| RabbitMQ
-    RabbitMQ -->|account replica and ledger replies via inbox| Payments
-    Payments -->|ledger commands via outbox| RabbitMQ
-    RabbitMQ -->|ledger commands via inbox| Accounts
-    RabbitMQ <-->|risk commands and decisions| Risk
-    RabbitMQ -->|account and payment events| Notifications
-    Payments -->|HTTP with stable keys| BankSimulator
-    Notifications -->|SMTP| Mailpit
-    Accounts --- AccountsDB[(accounts_db)]
-    Payments --- PaymentsDB[(payments_db)]
-    Risk --- RiskDB[(risk_db)]
-    Notifications --- NotificationsDB[(notifications_db)]
-    BankSimulator --- BankDB[(banksim_db)]
-    RabbitMQ --> LocalEvents[(local.events)]
-```
-
-The Compose `rabbitmq-init` job declares `local.events`, a durable quorum queue
-bound to journal-entry-posted, payment-completed and payment-failed events, and to
-`reconciliation.event.reconciliation-completed.v1` on the `ledgerline.reconciliation` exchange. It retains
-events whose business consumers arrive in later milestones, so mandatory publication
-can complete. It does not
-consume commands or replay events to future services. The queue retains local demo
-history; it is not a production retention policy.
-
-Account replication and ledger replies retain their normal mandatory routing: if
-the required consumer has not started yet, the event stays in the outbox for retry.
-
-Short version:
+The diagram at the top shows the core services; the Phase 2 event stream has its own diagram under
+[Phase 2](#phase-2-event-stream-read-model-reconciliation). Diagram sources (HTML, light and dark) are in
+[docs/diagrams](docs/diagrams).
 
 - **Accounts and Ledger** is the only writer of money. Append-only event store,
   double-entry journal, balances as projections.
@@ -146,6 +114,16 @@ Short version:
   limits, and forwards correlation and idempotency headers. APIs validate tokens again.
 - **Web UI** (Blazor, optional) is a demo client: it logs users in with Keycloak and calls only
   the gateway, with the user's token. It holds no business rules ([Demo UI](#demo-ui)).
+
+The Compose `rabbitmq-init` job declares `local.events`, a durable quorum queue
+bound to journal-entry-posted, payment-completed and payment-failed events, and to
+`reconciliation.event.reconciliation-completed.v1` on the `ledgerline.reconciliation` exchange. It retains
+these events even when no business consumer is bound, so mandatory publication can complete. It does not
+consume commands or replay events to other services. The queue retains local demo
+history; it is not a production retention policy.
+
+Account replication and ledger replies retain their normal mandatory routing: if
+the required consumer has not started yet, the event stays in the outbox for retry.
 
 Full design: [docs/design.md](docs/design.md). Per-service specs: [docs/specs](docs/specs).
 Payment flows: [docs/specs/payments.md](docs/specs/payments.md).
@@ -271,17 +249,9 @@ The demo UI is off by default on kind as well. `./scripts/kind-deploy.sh --set u
 its image and deploys it as a NodePort that the cluster maps to http://localhost:5100. A cluster created before that
 mapping existed must be created again (`./scripts/kind-down.sh && ./scripts/kind-up.sh`).
 
-Every service has the same three probes, rendered from one template:
-
-| Probe | Endpoint | Settings | Meaning |
-|---|---|---|---|
-| Startup | `GET /health/live` | every 2 s, 30 failures allowed | Gives a slow first start up to 60 s before liveness begins |
-| Liveness | `GET /health/live` | every 10 s, 3 failures | The process answers; it never checks a dependency |
-| Readiness | `GET /health/ready` | every 5 s, 3 failures | Accounts, Payments, Risk, Notifications: the service's own database and the RabbitMQ connection. BankSimulator: its own database only. Gateway: Keycloak signing keys fetched once. Never another service |
-
-On shutdown a pod sleeps 5 s in a `preStop` hook, so the endpoint lists catch up, and reports `503` on `/health/ready`
-from the start of the shutdown. It then finishes the messages in flight within a termination grace period of 30 s.
-Migrations are not run by the services: a Helm hook Job per database runs the service image's `migrate` command, and a
+Every service has the same startup, liveness and readiness probes, and drains in-flight messages on shutdown; the
+settings are in [docs/kubernetes.md](docs/kubernetes.md#health-probes-and-shutdown). Readiness checks only the
+service's own dependencies, never another service. Migrations are not run by the services: a Helm hook Job per database runs the service image's `migrate` command, and a
 first install runs in two passes so that PostgreSQL exists before the first migration (explained in
 [docs/kubernetes.md](docs/kubernetes.md)).
 
@@ -305,6 +275,11 @@ and the resilience checks are in [docs/kubernetes.md](docs/kubernetes.md).
 
 Phase 2 is additive and off by default: `docker compose --profile app up` and a plain `kind-deploy` start the system
 above without Kafka, MongoDB, Reporting or Reconciliation.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-phase2-dark.svg">
+  <img src="docs/diagrams/architecture-phase2.svg" alt="Ledgerline Phase 2: Accounts and Ledger and Payments publish events to Kafka; Reporting projects them into MongoDB read models, and Reconciliation stages them, compares them with the BankSimulator settlement file, and publishes the result on RabbitMQ for Payments and email.">
+</picture>
 
 - **Kafka is the replayable history, not a second bus.** With Phase 2 on, Accounts and Payments also publish their
   events to Kafka through the same transactional outbox (a second transport, `Messaging:Kafka:Enabled`). Commands and
@@ -474,13 +449,15 @@ would split a monolith are in [docs/when-monolith.md](docs/when-monolith.md).
 
 ## What I would do differently in production
 
-_Placeholder: filled as milestones complete. Known items so far:_
-
+- Publish the outbox in batches with pipelined publisher confirms. The relay confirms one message at a time, and
+  under load Payments' outbox lag reached a p95 of 61 to 96 s ([Measurements](#measurements)).
 - Use a maintained messaging library instead of a hand-rolled layer (ADR 0002).
 - Separate database instances per service, managed or run by operators (ADR 0011).
 - A hardened identity provider setup instead of Keycloak dev mode (ADR 0004).
 - An external secret store.
 - Distributed rate limiting at the gateway.
+- A Kafka cluster with replicated topics instead of one broker with replication factor 1, and a MongoDB replica set
+  with authentication instead of one unauthenticated node.
 - For the UI: HTTPS, a shared data protection key store and a shared session token store, so it
   survives restarts and can run more than one replica.
 
@@ -488,9 +465,9 @@ _Placeholder: filled as milestones complete. Known items so far:_
 
 ```
 docs/         design, specs, ADRs, testing, plan
-src/          BuildingBlocks, Contracts, Services, Gateway, Web (Blazor demo UI, M6)
-tests/        unit, integration, architecture, system tests; k6 scripts (M3)
-deploy/       Compose support files; Helm chart (M4)
+src/          BuildingBlocks, Contracts, Services, Gateway, Web (Blazor demo UI)
+tests/        unit, integration, architecture, system tests; k6 scripts
+deploy/       Compose support files; Helm chart
 ```
 
 ## Implementation plan
@@ -500,4 +477,4 @@ command that proves it is done.
 
 ## License
 
-_Placeholder: to be chosen by the owner before the repository is made public._
+MIT, see [LICENSE](LICENSE).
