@@ -7,11 +7,11 @@ A payment and wallet backend built as .NET 10 microservices. An event-sourced
 double-entry ledger, payment sagas with bank compensation, Risk and email services
 communicate through RabbitMQ with a transactional outbox and inbox.
 
-> **What this is and is not.** A portfolio project that demonstrates concepts:
-> idempotency, double-entry bookkeeping, sagas, reconciliation. It moves no real
-> money, talks to a fake bank that lives in this repository, is not PCI DSS
-> compliant, and is not banking experience. At this size I would build it as a
-> modular monolith; see [When would I build this as a monolith?](docs/when-monolith.md)
+> **Scope.** A portfolio system that shows how money-moving services stay correct:
+> idempotent APIs, an event-sourced double-entry ledger, sagas with compensation, and
+> reconciliation. Payments go to a simulated bank in this repository; it is not a
+> production payment service and is outside PCI DSS scope. Why microservices here, and
+> when a modular monolith fits better: [When would I build this as a monolith?](docs/when-monolith.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-core-dark.svg">
@@ -38,7 +38,7 @@ All six milestones are done and verified locally, and the full system was deploy
 | M3 | Failure-scenario tests, k6, OpenTelemetry dashboards, CI security scans | [Integration record](https://github.com/kubicix/ledgerline/pull/3) |
 | M4 | Kubernetes with Helm and health checks | Deploy, smoke flow, pod deletion and rolling restart on a local kind cluster |
 | M5 | Kafka event stream, MongoDB read model, reconciliation job | Phase 2 system tests on Compose and a fresh kind install |
-| M6 | Blazor demo UI | Compose profile `ui` and kind `ui.enabled`, see [Demo UI](#demo-ui). The Angular admin panel was dropped by the owner's decision |
+| M6 | Blazor demo UI | Compose profile `ui` and kind `ui.enabled`, see [Demo UI](#demo-ui). An Angular admin panel was left out of scope |
 | Azure | The full system on AKS over HTTPS, Terraform and the same Helm chart | Smoke flow, browser login and transfer, exposure probes on the public host, see [Deployed on Azure](#deployed-on-azure) |
 
 Accounts, Payments, Risk, Notifications, BankSimulator and Gateway run together.
@@ -135,7 +135,7 @@ Payment flows: [docs/specs/payments.md](docs/specs/payments.md).
 | ADR | Decision |
 |---|---|
 | [0000](docs/adr/0000-verified-versions.md) | Versions and licenses, verified against official sources |
-| [0001](docs/adr/0001-microservices-vs-modular-monolith.md) | Microservices here, knowing a modular monolith fits better |
+| [0001](docs/adr/0001-microservices-vs-modular-monolith.md) | Microservices, with the trade-off against a modular monolith written down |
 | [0002](docs/adr/0002-messaging-library.md) | Raw RabbitMQ client, no bus library |
 | [0003](docs/adr/0003-outbox-inbox.md) | Transactional outbox with a polling relay, inbox table |
 | [0004](docs/adr/0004-identity-provider.md) | Keycloak |
@@ -190,8 +190,8 @@ The table lists the main tests per scenario; the full list is in
 Seven k6 scenarios ran through the gateway against the Compose stack on one desktop PC:
 AMD Ryzen 5 7500F (6 cores, 12 threads), 32 GB RAM, a DRAM-less 1 TB NVMe, Docker Desktop
 on WSL2 with its defaults (12 CPUs, 15.5 GiB), one replica of every service, the scripts of commit
-`d165fea`. The load generator ran on the same machine, so **these are not capacity
-numbers**. Hardware, method, per-threshold tables and every miss are in
+`d165fea`. The load generator ran on the same machine, so these are not capacity
+numbers. Hardware, method, per-threshold tables and every miss are in
 [docs/results/k6-2026-11-26.md](docs/results/k6-2026-11-26.md).
 
 | Scenario | Load | p95 accept | p95 saga completion | Errors | Target met |
@@ -307,8 +307,8 @@ above without Kafka, MongoDB, Reporting or Reconciliation.
 - **Reporting** projects the stream into MongoDB read models: account statements, payment timelines and merchant daily
   totals, served under `/api/reporting/...` ([spec](docs/specs/reporting.md)). This is CQRS: writes stay in each
   service's PostgreSQL, reads that span time ranges come from documents shaped for the query. The cost is eventual
-  consistency (a statement can be seconds behind) and a second datastore. For this data volume a PostgreSQL view would
-  do the same job; the read model exists to demonstrate the pattern.
+  consistency (a statement can be seconds behind) and a second datastore. At today's data volume a PostgreSQL view
+  would also work; the read model is built the way it has to be once statements span large histories.
 - **Deduplication window of the daily totals.** Counters cannot be upserted by replacement, so each merchant-day
   document remembers the IDs of the messages it applied, capped to the last 1 000 (`appliedMessageIds`). A redelivery
   older than that window would be counted twice. Kafka redelivery windows are far shorter, so the cap is a stated
@@ -464,8 +464,10 @@ Advanced Security. The scans are meant to run unchanged once the repository is p
 
 ## When would I build this as a monolith?
 
-Almost always, at this size. The reasoning, the cost table, and the order in which I
-would split a monolith are in [docs/when-monolith.md](docs/when-monolith.md).
+Microservices here are a deliberate choice, so that the distributed-systems patterns (outbox and inbox, sagas,
+idempotent consumers, independent deployment) are real rather than simulated. For a small team and this load a modular
+monolith is the simpler option. The trade-off, the cost table and the order in which a monolith would be split are in
+[docs/when-monolith.md](docs/when-monolith.md).
 
 ## What I would do differently in production
 
