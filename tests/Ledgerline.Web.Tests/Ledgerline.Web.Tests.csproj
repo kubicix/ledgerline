@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="bunit" />
+    <PackageReference Include="Microsoft.Extensions.Validation" />
     <ProjectReference Include="../../src/Web/Ledgerline.Web/Ledgerline.Web.csproj" />
   </ItemGroup>
 </Project>
