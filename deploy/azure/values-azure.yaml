@@ -1,0 +1,28 @@
+# Azure AKS demo deployment (docs/azure.md, ADR 0012), layered over the chart defaults by scripts/azure-deploy.sh.
+# Static values only: Helm values files are not templated, so everything that depends on the public host name (the
+# ingress host, the Keycloak hostname, the web app's public URL and authority) and the generated Keycloak admin password
+# are passed by the script with --set. Values maps deep-merge, so only the keys that change are listed here.
+phase2:
+  enabled: true
+
+ui:
+  enabled: true
+
+# One public HTTPS host through Traefik, certificate from Let's Encrypt (deploy/azure/cluster-issuer.yaml).
+ingress:
+  enabled: true
+  className: traefik
+  clusterIssuer: letsencrypt
+
+services:
+  web:
+    env:
+      # Behind Traefik's TLS termination the web app must build https:// redirect URIs from X-Forwarded-Proto.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+
+infra:
+  keycloak:
+    proxyHeaders: xforwarded
+  kafka:
+    # A fresh Azure Disk has lost+found at its root, which Kafka would read as a bad partition directory.
+    logDirs: /var/lib/kafka/data/logs

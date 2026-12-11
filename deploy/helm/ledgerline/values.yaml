@@ -21,6 +21,18 @@ phase2:
 ui:
   enabled: false
 
+# Optional Ingress for a public deployment (docs/azure.md), off by default. One host: Keycloak at /realms/ledgerline and
+# /resources only (never the master realm or the admin console, which fall through to the web app), the gateway at /api,
+# and the web UI at / when ui.enabled. Not rendered by the infrastructure-only pass.
+#   className      ingressClassName, empty for the cluster default
+#   clusterIssuer  cert-manager ClusterIssuer for the TLS certificate (annotation), empty for none
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecretName: ledgerline-tls
+  clusterIssuer: ""
+
 global:
   imagePullPolicy: IfNotPresent   # images are tagged :local and loaded into the cluster with kind load
   runAsUser: 1654                 # APP_UID of the Microsoft aspnet runtime images
@@ -261,6 +273,10 @@ infra:
     adminUser: admin
     adminPassword: ledgerline_dev
     hostname: http://localhost:8081   # KC_HOSTNAME: the issuer of every token, as in compose.yaml
+    # Public base URL of the web UI. Every http://localhost:5100 in the realm (redirect URIs, web origin) is replaced
+    # with it when the realm ConfigMap renders; the realm file itself stays a copy of the Compose one.
+    webBaseUrl: http://localhost:5100
+    proxyHeaders: ""                  # KC_PROXY_HEADERS when set (xforwarded behind a TLS-terminating ingress)
     nodePort: 30081                   # mapped to host port 8081 by deploy/kind/cluster.yaml
     resources:
       requests:
@@ -308,6 +324,9 @@ infra:
     image: apache/kafka:4.4.0
     runAsUser: 1000
     storage: 2Gi
+    # KAFKA_LOG_DIRS. The default is the volume's mount root; on a cloud disk with lost+found at its root use a
+    # subdirectory (deploy/azure/values-azure.yaml).
+    logDirs: /var/lib/kafka/data
     resources:
       requests:
         cpu: 250m

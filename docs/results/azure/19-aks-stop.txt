@@ -1,0 +1,9 @@
+$ az aks stop --resource-group rg-ledgerline-demo --name aks-ledgerline-demo
+exit=0
+
+$ az aks show --query "{name:name, powerState:powerState.code, provisioningState:provisioningState}"
+{
+  "name": "aks-ledgerline-demo",
+  "powerState": "Stopped",
+  "provisioningState": "Succeeded"
+}

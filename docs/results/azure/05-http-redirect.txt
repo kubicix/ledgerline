@@ -1,0 +1,6 @@
+$ curl -sI http://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/
+HTTP/1.1 308 Permanent Redirect
+Location: https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/
+
+$ curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST http://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/protocol/openid-connect/token
+308 https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/protocol/openid-connect/token

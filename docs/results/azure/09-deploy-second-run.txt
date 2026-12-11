@@ -1,0 +1,65 @@
+$ ./scripts/azure-deploy.sh   (second run, unchanged arguments; image build output omitted)
+== Reading Terraform outputs
+   cluster aks-ledgerline-demo, registry acrledgerlinevfrvw.azurecr.io, host ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+== Traefik 43.2.0 (LoadBalancer, DNS label ledgerline-staging-vfrvw)
+Release "traefik" has been upgraded. Happy Helming!
+NAME: traefik
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+== cert-manager v1.21.3 and the Let's Encrypt ClusterIssuer
+Release "cert-manager" has been upgraded. Happy Helming!
+NAME: cert-manager
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+== Building and pushing the images
+== Release 'ledgerline' exists: single upgrade
+Release "ledgerline" has been upgraded. Happy Helming!
+NAME: ledgerline
+STATUS: deployed
+REVISION: 3
+DESCRIPTION: Upgrade complete
+== https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+real	5m43.683s
+NAME                              READY   STATUS        RESTARTS   AGE
+accounts-687cf4cff6-d8l5m         0/1     Completed     0          15m
+accounts-74cd96d7f8-47pcb         1/1     Running       0          17s
+banksim-6ccbd86f87-4dsvz          1/1     Running       0          17s
+gateway-8ddf77458-bvlhb           1/1     Running       0          17s
+kafka-0                           1/1     Running       0          19m
+keycloak-6898b564f9-nzzbq         1/1     Running       0          19m
+mailpit-5548d5df96-xrxtm          1/1     Running       0          19m
+mongo-0                           1/1     Running       0          19m
+notifications-6ccbd8c8b4-9kwz5    1/1     Running       0          17s
+notifications-fccb44cb6-mh52g     1/1     Terminating   0          15m
+otel-lgtm-757f6b9cdb-9cbzg        1/1     Running       0          19m
+payments-65645789bd-q52bw         1/1     Terminating   0          15m
+payments-f75bfd46b-rdmqc          1/1     Running       0          17s
+postgres-0                        1/1     Running       0          19m
+rabbitmq-0                        1/1     Running       0          19m
+reconciliation-69f84d6bcc-dcffg   1/1     Running       0          17s
+reconciliation-7f8885dc5-psqg8    1/1     Terminating   0          15m
+redis-fdd47bc7b-rk59l             1/1     Running       0          19m
+reporting-6885c6bcdc-9mc5v        1/1     Running       0          16s
+risk-5fc77bb4d7-qzsr5             1/1     Terminating   0          15m
+risk-84d654cbf-87sfc              1/1     Running       0          16s
+web-6967449fdb-j9hhz              1/1     Running       0          16s
+NAME         CLASS     HOSTS                                                       ADDRESS         PORTS     AGE
+ledgerline   traefik   ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com   20.240.77.213   80, 443   15m
+== https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+
+real	5m43.683s
+user	0m2.606s
+sys	0m2.835s
+
+$ kubectl get pods -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[0].image | grep azurecr
+accounts-74cd96d7f8-47pcb         acrledgerlinevfrvw.azurecr.io/ledgerline-accounts:0c2ac4c-202612110320
+banksim-6ccbd86f87-4dsvz          acrledgerlinevfrvw.azurecr.io/ledgerline-banksim:0c2ac4c-202612110320
+gateway-8ddf77458-bvlhb           acrledgerlinevfrvw.azurecr.io/ledgerline-gateway:0c2ac4c-202612110320
+notifications-6ccbd8c8b4-9kwz5    acrledgerlinevfrvw.azurecr.io/ledgerline-notifications:0c2ac4c-202612110320
+payments-f75bfd46b-rdmqc          acrledgerlinevfrvw.azurecr.io/ledgerline-payments:0c2ac4c-202612110320
+reconciliation-69f84d6bcc-dcffg   acrledgerlinevfrvw.azurecr.io/ledgerline-reconciliation:0c2ac4c-202612110320
+reporting-6885c6bcdc-9mc5v        acrledgerlinevfrvw.azurecr.io/ledgerline-reporting:0c2ac4c-202612110320
+risk-84d654cbf-87sfc              acrledgerlinevfrvw.azurecr.io/ledgerline-risk:0c2ac4c-202612110320
+web-6967449fdb-j9hhz              acrledgerlinevfrvw.azurecr.io/ledgerline-web:0c2ac4c-202612110320

@@ -68,7 +68,7 @@ spec:
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
               value: 1@localhost:9093
             - name: KAFKA_LOG_DIRS
-              value: /var/lib/kafka/data
+              value: {{ .Values.infra.kafka.logDirs }}
             - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
               value: "false"
             - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR

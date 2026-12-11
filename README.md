@@ -20,14 +20,15 @@ communicate through RabbitMQ with a transactional outbox and inbox.
 
 **Contents:** [Status](#status) · [Quick start](#quick-start) · [Architecture](#architecture) ·
 [Decisions](#decisions) · [Failure scenarios](#failure-scenarios) · [Measurements](#measurements) ·
-[Run on Kubernetes](#run-on-kubernetes) · [Phase 2](#phase-2-event-stream-read-model-reconciliation) ·
+[Run on Kubernetes](#run-on-kubernetes) · [Deployed on Azure](#deployed-on-azure) ·
+[Phase 2](#phase-2-event-stream-read-model-reconciliation) ·
 [Demo UI](#demo-ui) · [Security scans in CI](#security-scans-in-ci) ·
 [Monolith?](#when-would-i-build-this-as-a-monolith) · [Production](#what-i-would-do-differently-in-production) ·
 [Repository layout](#repository-layout)
 
 ## Status
 
-All six milestones are done and verified locally.
+All six milestones are done and verified locally, and the full system was deployed once to Azure.
 
 | Milestone | Scope | Verified by |
 |---|---|---|
@@ -38,6 +39,7 @@ All six milestones are done and verified locally.
 | M4 | Kubernetes with Helm and health checks | Deploy, smoke flow, pod deletion and rolling restart on a local kind cluster |
 | M5 | Kafka event stream, MongoDB read model, reconciliation job | Phase 2 system tests on Compose and a fresh kind install |
 | M6 | Blazor demo UI | Compose profile `ui` and kind `ui.enabled`, see [Demo UI](#demo-ui). The Angular admin panel was dropped by the owner's decision |
+| Azure | The full system on AKS over HTTPS, Terraform and the same Helm chart | Smoke flow, browser login and transfer, exposure probes on the public host, see [Deployed on Azure](#deployed-on-azure) |
 
 Accounts, Payments, Risk, Notifications, BankSimulator and Gateway run together.
 Redis supports idempotency and Risk velocity windows; Keycloak issues JWTs.
@@ -144,6 +146,7 @@ Payment flows: [docs/specs/payments.md](docs/specs/payments.md).
 | [0009](docs/adr/0009-observability.md) | OpenTelemetry to Grafana LGTM |
 | [0010](docs/adr/0010-scheduler.md) | Quartz.NET for reconciliation |
 | [0011](docs/adr/0011-kubernetes-packaging.md) | kind, one Helm chart, dev-grade infrastructure |
+| [0012](docs/adr/0012-azure-demo-deployment.md) | A short-lived AKS demo with Terraform and the same chart |
 
 ## Failure scenarios
 
@@ -270,6 +273,23 @@ The infrastructure is dev-grade on purpose (ADR 0011). Limits:
 The production path is CloudNativePG, the RabbitMQ Cluster Operator and a managed Redis or Valkey, an external
 secret store and an ingress with TLS; the reasoning is in [ADR 0011](docs/adr/0011-kubernetes-packaging.md). Details of the cluster, the two-pass deploy
 and the resilience checks are in [docs/kubernetes.md](docs/kubernetes.md).
+
+## Deployed on Azure
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-azure-dark.svg">
+  <img src="docs/diagrams/architecture-azure.svg" alt="Ledgerline on Azure: a browser reaches one HTTPS host on an Azure load balancer; Traefik, with a Let's Encrypt certificate from cert-manager, sends / to the web UI, /api to the gateway and only the ledgerline realm to Keycloak; nine .NET services and their databases run on Azure Disks in a one-node AKS cluster and pull images from Azure Container Registry, all created by Terraform.">
+</picture>
+
+On 2026-12-11 the full system (core services, Phase 2 and the demo UI) ran on a one-node Azure Kubernetes Service
+cluster over HTTPS. Terraform created the registry and the cluster, and the same Helm chart installed the stack with
+one extra values file. Traefik and cert-manager served one host with a Let's Encrypt certificate: the UI at `/`, the
+gateway at `/api`, and only the application realm of Keycloak. The smoke flow passed against the public URL, a browser
+login and transfer worked end to end, and no probe reached Keycloak's master realm or admin console. The cluster was
+stopped after the checks. Commands, checks and evidence are in [docs/azure.md](docs/azure.md), and the decision is in
+[ADR 0012](docs/adr/0012-azure-demo-deployment.md).
+
+![A transfer in the demo UI on the AKS deployment, status Completed](docs/results/azure/12-transfer-completed.jpg)
 
 ## Phase 2: event stream, read model, reconciliation
 
@@ -467,7 +487,7 @@ would split a monolith are in [docs/when-monolith.md](docs/when-monolith.md).
 docs/         design, specs, ADRs, testing, plan
 src/          BuildingBlocks, Contracts, Services, Gateway, Web (Blazor demo UI)
 tests/        unit, integration, architecture, system tests; k6 scripts
-deploy/       Compose support files; Helm chart
+deploy/       Compose support files; Helm chart; Azure Terraform and values
 ```
 
 ## Implementation plan

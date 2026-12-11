@@ -1,0 +1,55 @@
+$ ./scripts/azure-deploy.sh   (first run, LETSENCRYPT_EMAIL and DNS_LABEL exported; image build output omitted)
+== Reading Terraform outputs
+   cluster aks-ledgerline-demo, registry acrledgerlinevfrvw.azurecr.io, host ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+== Traefik 43.2.0 (LoadBalancer, DNS label ledgerline-staging-vfrvw)
+Release "traefik" does not exist. Installing it now.
+NAME: traefik
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+== cert-manager v1.21.3 and the Let's Encrypt ClusterIssuer
+Release "cert-manager" does not exist. Installing it now.
+NAME: cert-manager
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+== Building and pushing the images
+== Release 'ledgerline' does not exist: pass 1 of 2, infrastructure only
+Release "ledgerline" does not exist. Installing it now.
+NAME: ledgerline
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+== Pass 2 of 2, full release
+Release "ledgerline" has been upgraded. Happy Helming!
+NAME: ledgerline
+STATUS: deployed
+REVISION: 2
+DESCRIPTION: Upgrade complete
+== https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+real	10m42.251s
+NAME                             READY   STATUS    RESTARTS   AGE
+accounts-687cf4cff6-d8l5m        1/1     Running   0          17s
+banksim-55c64c899c-6w59f         1/1     Running   0          16s
+gateway-7ff68cbb64-nnd6j         1/1     Running   0          16s
+kafka-0                          1/1     Running   0          3m35s
+keycloak-6898b564f9-nzzbq        1/1     Running   0          3m35s
+mailpit-5548d5df96-xrxtm         1/1     Running   0          3m35s
+mongo-0                          1/1     Running   0          3m35s
+notifications-fccb44cb6-mh52g    1/1     Running   0          16s
+otel-lgtm-757f6b9cdb-9cbzg       1/1     Running   0          3m35s
+payments-65645789bd-q52bw        1/1     Running   0          16s
+postgres-0                       1/1     Running   0          3m35s
+rabbitmq-0                       1/1     Running   0          3m35s
+reconciliation-7f8885dc5-psqg8   1/1     Running   0          16s
+redis-fdd47bc7b-rk59l            1/1     Running   0          3m35s
+reporting-5f88fbc965-zvnsw       1/1     Running   0          16s
+risk-5fc77bb4d7-qzsr5            1/1     Running   0          15s
+web-5c697bf844-bf7pp             1/1     Running   0          15s
+NAME         CLASS     HOSTS                                                       ADDRESS         PORTS     AGE
+ledgerline   traefik   ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com   20.240.77.213   80, 443   16s
+== https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com
+
+real	10m42.251s
+user	0m2.770s
+sys	0m3.276s

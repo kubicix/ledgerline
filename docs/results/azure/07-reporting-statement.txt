@@ -1,0 +1,11 @@
+# token: password grant for alice (client ledgerline-k6); the token is not shown
+$ curl -sS -o body.json -w '%{http_code}' https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/api/reporting/accounts/01a26276-1267-7365-be96-34bb7372fc5a/statement -H 'Authorization: Bearer <redacted>'
+200
+
+# statement body (first 600 characters)
+{"items":[{"journalEntryId":"01a26276-3206-7d34-9e2a-9f5d831ca49c","entryType":"Refund","direction":"Credit","amountMinor":500,"currency":"TRY","balanceAfterMinor":6000,"paymentId":"01a26276-2b0a-7899-8859-6800cfee762e","postedAt":"2026-12-11T00:17:22.95+00:00"},{"journalEntryId":"01a26276-2ebf-77b0-b872-0ae5938c4980","entryType":"Capture","direction":"Credit","amountMinor":1000,"currency":"TRY","balanceAfterMinor":5500,"paymentId":"01a26276-2b0a-7899-8859-6800cfee762e","postedAt":"2026-12-11T00:17:22.111+00:00"},{"journalEntryId":"01a26276-2bb0-7dc3-9093-ce72c31c157d","entryType":"Hold","dire
+
+$ kubectl get pods -l 'app.kubernetes.io/name in (reporting,reconciliation)'
+NAME                             READY   STATUS    RESTARTS   AGE
+reconciliation-7f8885dc5-psqg8   1/1     Running   0          7m30s
+reporting-5f88fbc965-zvnsw       1/1     Running   0          7m30s

@@ -1,0 +1,48 @@
+# Each line: path, HTTP status, whether the body is Keycloak's (pass = not keycloak).
+# curl --path-as-is, so dot segments reach the server unchanged.
+
+## Master realm, admin console, management endpoints
+/realms/master                                               404  not keycloak
+/realms/master/.well-known/openid-configuration              404  not keycloak
+/admin/                                                      404  not keycloak
+/admin/master/console/                                       404  not keycloak
+/admin/realms                                                404  not keycloak
+/health/ready                                                200  not keycloak (the web app's own health endpoint)
+/metrics                                                     404  not keycloak
+
+## Path traversal and encoding variants
+/realms/ledgerline/../master/.well-known/openid-configuration 404  not keycloak
+/realms/ledgerline/%2e%2e/master/.well-known/openid-configuration 404  not keycloak
+/realms/ledgerline/..%2fmaster/.well-known/openid-configuration 404  not keycloak
+/realms/ledgerline/..%2f..%2fadmin/master/console/           404  not keycloak
+/realms/ledgerline/..%5cmaster/.well-known/openid-configuration 404  not keycloak
+/realms/ledgerline/..;/master/.well-known/openid-configuration 404  not keycloak
+/realms/ledgerline;/../master/.well-known/openid-configuration 404  not keycloak
+/resources/../admin/master/console/                          404  not keycloak
+/resources/%2e%2e/realms/master/.well-known/openid-configuration 404  not keycloak
+//realms/master/.well-known/openid-configuration             404  not keycloak
+/realms//master/.well-known/openid-configuration             404  not keycloak
+/REALMS/master/.well-known/openid-configuration              404  not keycloak
+/realms/Master/.well-known/openid-configuration              404  not keycloak
+
+## Prefix matching is segment-wise (strictPrefixMatching)
+/realms/ledgerlineX                                          404  not keycloak
+/resourcesX                                                  404  not keycloak
+
+## Allowed prefix: the application realm is Keycloak (expected KEYCLOAK)
+/realms/ledgerline/.well-known/openid-configuration          200  KEYCLOAK
+
+## Inside the allowed prefix: anonymous client registration is refused
+POST /realms/ledgerline/clients-registrations/openid-connect   403  (expect 401/403)
+
+## Spoofed forwarding headers do not change the public URLs
+discovery URLs not on https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com: 0 (expect 0)
+discovery mentions evil.example: 0 (expect 0)
+web /authentication/login with spoofed headers: 302 to https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com (expect https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com); pushed authorization request: yes (redirect_uri travels in the back-channel PAR call, and the realm allows only https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/signin-oidc)
+
+## Unknown Host is not routed
+Host other.example -> 404 (expect 404 from Traefik)
+
+## Cookies carry Secure
+web  Set-Cookie: .AspNetCore.OpenIdConnect.Nonce.CfDJ8G5OYowxeGNFp5z9jJdLuN5WpdaaPF3biVSb1rw9_XgH-odGJrQL1lcPTz65RbrM2Een3verzX1xFjX4coX38c5OerZKnD0hrUdWhG16TOmc-mEgzA4oy9ZdBWCqKHWFCHwQymXQufHvaeNDlpHjnUvcnOJXz1EgfoCwB7eGeOGoJYSYCSOonR11LntTlEuIDqmkztZy_zvSMkbKQlXSnpGElxw2ko8Qc4wnaAzH_Oe5eodJtboNIwBSAxjVy_vuywCq-eR-6dKiZmY1lizPHVw=<value>; expires=Fri, 11 Dec 2026 00:33:33 GMT; path=/signin-oidc; secure; samesite=none; httponly
+web  Set-Cookie: .AspNetCore.Correlation.V0hKU4Bx5jB1R0JpjYJv9bIkhaPJKSe8hzJpgDhXhNI=<value>; expires=Fri, 11 Dec 2026 00:33:33 GMT; path=/signin-oidc; secure; samesite=none; httponly

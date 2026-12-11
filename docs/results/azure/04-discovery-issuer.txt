@@ -1,0 +1,11 @@
+$ curl -sSI https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/.well-known/openid-configuration
+HTTP/1.1 200 OK
+Content-Type: application/json
+X-Content-Type-Options: nosniff
+
+$ curl -sS https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/.well-known/openid-configuration   (fields issuer, authorization_endpoint, token_endpoint)
+{
+  "issuer": "https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline",
+  "authorization_endpoint": "https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/protocol/openid-connect/auth",
+  "token_endpoint": "https://ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com/realms/ledgerline/protocol/openid-connect/token"
+}

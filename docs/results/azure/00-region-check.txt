@@ -1,0 +1,13 @@
+# terraform apply in westeurope (first attempt), the two refusals
+Registry Name: "acrledgerlinevfrvw"): performing Create: unexpected status 403 (403 Forbidden) with error: RequestDisallowedByAzure: Resource 'acrledgerlinevfrvw' was disallowed by Azure: The selected region is currently not accepting new customers: https://aka.ms/locationineligible.
+Kubernetes Cluster Name: "aks-ledgerline-demo"): performing CreateOrUpdate: unexpected status 403 (403 Forbidden) with error: RequestDisallowedByAzure: Resource 'aks-ledgerline-demo' was disallowed by Azure: The selected region is currently not accepting new customers: https://aka.ms/locationineligible.
+
+# az vm list-skus / list-usage per region: Standard_D4as_v6 restrictions count (absent = not offered), Standard_D4as_v5 offered, regional cores quota
+westeurope D4as_v6=1 D4as_v5=absent cores=4
+northeurope D4as_v6=absent D4as_v5=absent cores=4
+swedencentral D4as_v6=0 D4as_v5=Standard_D4as_v5 cores=4
+germanywestcentral D4as_v6=absent D4as_v5=absent cores=4
+francecentral D4as_v6=absent D4as_v5=absent cores=4
+uksouth D4as_v6=absent D4as_v5=absent cores=4
+polandcentral D4as_v6=absent D4as_v5=absent cores=4
+italynorth D4as_v6=absent D4as_v5=absent cores=4

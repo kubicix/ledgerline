@@ -1,0 +1,62 @@
+{{- /*
+Optional Ingress for a public deployment (docs/azure.md, ADR 0012), off by default. One host with path routing:
+Keycloak only at /realms/ledgerline (the application realm) and /resources (login page assets), never /realms/master or
+/admin, which fall through to the web app's / route; the gateway at /api; the web UI at / when ui.enabled. TLS comes
+from cert-manager when ingress.clusterIssuer is set. Not rendered by the infrastructure-only pass.
+*/ -}}
+{{- $ing := .Values.ingress }}
+{{- if and $ing.enabled (not .Values.infraOnly) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ledgerline
+  labels:
+    {{- include "ledgerline.labels" (dict "name" "ledgerline" "root" $) | nindent 4 }}
+  {{- with $ing.clusterIssuer }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ . | quote }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ $ing.host | quote }}
+      secretName: {{ $ing.tlsSecretName | quote }}
+  rules:
+    - host: {{ $ing.host | quote }}
+      http:
+        paths:
+          - path: /realms/ledgerline
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak
+                port:
+                  number: 8081
+          - path: /resources
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak
+                port:
+                  number: 8081
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: {{ .Values.services.gateway.port }}
+          {{- if .Values.ui.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: {{ .Values.services.web.port }}
+          {{- end }}
+{{- end }}
