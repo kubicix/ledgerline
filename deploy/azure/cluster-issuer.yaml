@@ -1,0 +1,17 @@
+# Let's Encrypt production issuer for the demo host (docs/azure.md). scripts/azure-deploy.sh replaces
+# ${LETSENCRYPT_EMAIL} with the environment variable of the same name before applying it; the address is never stored
+# in the repository.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: ${LETSENCRYPT_EMAIL}
+    privateKeySecretRef:
+      name: letsencrypt-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

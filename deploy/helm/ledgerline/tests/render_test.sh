@@ -878,6 +878,99 @@ else
   fail "helm template --set ui.enabled=true --set phase2.enabled=true failed"
 fi
 
+# ---- Public URL and ingress (docs/azure.md): off by default ---------------------------------
+# Default render: no Ingress, no KC_PROXY_HEADERS, the realm keeps the localhost redirect URIs.
+grep -q '^Ingress ' "$WORK/default.list" && fail "default: an Ingress must not be rendered"
+if f="$(find_doc "$WORK/default" Deployment keycloak)"; then
+  grep -q 'name: KC_PROXY_HEADERS' "$f" && fail "default: keycloak must not set KC_PROXY_HEADERS"
+fi
+if f="$(find_doc "$WORK/default" ConfigMap keycloak-realm)"; then
+  grep -q 'http://localhost:5100/signin-oidc' "$f" || fail "default: keycloak-realm must keep http://localhost:5100/signin-oidc"
+fi
+# Default Kafka log dir (phase2 render above).
+if f="$(find_doc "$WORK/p2" StatefulSet kafka)"; then
+  grep -Eq 'value: "?/var/lib/kafka/data"?$' <<<"$(grep -A1 'name: KAFKA_LOG_DIRS' "$f")" \
+    || fail "kafka: KAFKA_LOG_DIRS must default to /var/lib/kafka/data"
+else
+  fail "phase2: StatefulSet kafka is not rendered"
+fi
+
+# With the ingress on: one host, Keycloak only at /realms/ledgerline and /resources (never the master realm or the
+# admin console), the gateway at /api, the web UI at /, TLS from cert-manager.
+if helm_render "$WORK/ing.yaml" --set ingress.enabled=true,ingress.className=traefik,ingress.host=demo.example.test,ingress.clusterIssuer=letsencrypt,ui.enabled=true,infra.keycloak.webBaseUrl=https://demo.example.test,infra.keycloak.proxyHeaders=xforwarded; then
+  split_docs "$WORK/ing.yaml" "$WORK/ing"
+  if f="$(find_doc "$WORK/ing" Ingress ledgerline)"; then
+    grep -q 'ingressClassName: traefik$' "$f" || fail "ingress: ingressClassName must be traefik"
+    grep -Eq 'host: "?demo.example.test"?$' "$f" || fail "ingress: host must be demo.example.test"
+    grep -Eq 'cert-manager.io/cluster-issuer: "?letsencrypt"?$' "$f" || fail "ingress: cert-manager.io/cluster-issuer annotation missing"
+    grep -Eq 'secretName: "?ledgerline-tls"?$' "$f" || fail "ingress: TLS secret must be ledgerline-tls"
+    grep -Eq -- '- "?demo.example.test"?$' <<<"$(block "$f" tls)" || fail "ingress: TLS hosts must list demo.example.test"
+    PATHS="$(sed -n 's/^ *- path: *//p' "$f" | tr -d '"' | sort | tr '\n' ' ')"
+    [ "$PATHS" = "/ /api /realms/ledgerline /resources " ] || fail "ingress: paths must be exactly / /api /realms/ledgerline /resources (are: $PATHS)"
+    grep -Eq 'path: "?/(realms/master|admin)' "$f" && fail "ingress: /realms/master and /admin must never be routed"
+    for p in /realms/ledgerline /resources; do
+      grep -A6 -E "path: \"?$p\"?$" "$f" | grep -q 'name: keycloak' || fail "ingress: $p must go to Service keycloak"
+      grep -A8 -E "path: \"?$p\"?$" "$f" | grep -q 'number: 8081' || fail "ingress: $p must use port 8081"
+    done
+    grep -A6 -E 'path: "?/api"?$' "$f" | grep -q 'name: gateway' || fail "ingress: /api must go to Service gateway"
+    grep -A6 -E 'path: "?/"?$' "$f" | grep -q 'name: web' || fail "ingress: / must go to Service web"
+    [ "$(grep -c 'pathType: Prefix' "$f")" -eq 4 ] || fail "ingress: every path must be pathType Prefix"
+  else
+    fail "ingress: Ingress ledgerline is not rendered"
+  fi
+  if f="$(find_doc "$WORK/ing" ConfigMap keycloak-realm)"; then
+    grep -q 'https://demo.example.test/signin-oidc' "$f" || fail "ingress: keycloak-realm must carry https://demo.example.test/signin-oidc"
+    grep -q 'localhost:5100' "$f" && fail "ingress: keycloak-realm must not contain localhost:5100"
+  else
+    fail "ingress: ConfigMap keycloak-realm is not rendered"
+  fi
+  if f="$(find_doc "$WORK/ing" Deployment keycloak)"; then
+    grep -Eq 'value: "?xforwarded"?$' <<<"$(grep -A1 'name: KC_PROXY_HEADERS' "$f")" || fail "ingress: keycloak needs KC_PROXY_HEADERS=xforwarded"
+  fi
+else
+  cat "$WORK/ing.yaml.err" >&2
+  fail "helm template with the ingress on failed"
+fi
+
+# Without the UI the / route is not rendered (there is no web Service to send it to).
+if helm_render "$WORK/ingnoui.yaml" --set ingress.enabled=true,ingress.host=demo.example.test; then
+  split_docs "$WORK/ingnoui.yaml" "$WORK/ingnoui"
+  if f="$(find_doc "$WORK/ingnoui" Ingress ledgerline)"; then
+    grep -Eq 'path: "?/"?$' "$f" && fail "ingress without ui: / must not be routed"
+    grep -q 'cert-manager.io/cluster-issuer' "$f" && fail "ingress without clusterIssuer: no cert-manager annotation"
+    grep -q 'ingressClassName' "$f" && fail "ingress without className: no ingressClassName"
+  else
+    fail "ingress without ui: Ingress ledgerline is not rendered"
+  fi
+else
+  cat "$WORK/ingnoui.yaml.err" >&2
+  fail "helm template with the ingress on and ui off failed"
+fi
+
+# The infrastructure-only pass renders no Ingress.
+if helm_render "$WORK/inginfra.yaml" --set ingress.enabled=true,ingress.host=demo.example.test,ui.enabled=true,infraOnly=true; then
+  grep -q '^kind: Ingress' "$WORK/inginfra.yaml" && fail "ingress infraOnly: the Ingress must not be rendered"
+else
+  cat "$WORK/inginfra.yaml.err" >&2
+  fail "helm template with the ingress on and infraOnly failed"
+fi
+
+# Kafka log dir override (Azure Disk has lost+found at the mount root).
+# A values file, not --set: Git Bash on Windows would rewrite a /var/lib argument into a Windows path.
+printf 'phase2:\n  enabled: true\ninfra:\n  kafka:\n    logDirs: /var/lib/kafka/data/logs\n' >"$WORK/kafkalog-values.yaml"
+if helm_render "$WORK/kafkalog.yaml" -f "$WORK/kafkalog-values.yaml"; then
+  split_docs "$WORK/kafkalog.yaml" "$WORK/kafkalog"
+  if f="$(find_doc "$WORK/kafkalog" StatefulSet kafka)"; then
+    grep -Eq 'value: "?/var/lib/kafka/data/logs"?$' <<<"$(grep -A1 'name: KAFKA_LOG_DIRS' "$f")" \
+      || fail "kafka: KAFKA_LOG_DIRS must follow infra.kafka.logDirs"
+  else
+    fail "kafka logDirs: StatefulSet kafka is not rendered"
+  fi
+else
+  cat "$WORK/kafkalog.yaml.err" >&2
+  fail "helm template with infra.kafka.logDirs failed"
+fi
+
 if [ "$FAILURES" -ne 0 ]; then
   echo "RENDER FAILED ($FAILURES failure(s))" >&2
   exit 1

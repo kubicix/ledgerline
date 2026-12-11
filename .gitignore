@@ -480,3 +480,12 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Azure demo deployment (docs/azure.md): local Terraform state, plans and the generated Keycloak admin password
+deploy/azure/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+deploy/azure/.secrets/
+kubeconfig*
+*.kubeconfig
