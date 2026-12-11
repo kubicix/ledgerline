@@ -1,6 +1,6 @@
 azurerm_resource_group.main: Destroying... [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo]
-azurerm_resource_group.main: Still destroying... [id=/subscriptions/cce6d20e-eccf-4310-b61d-...28bd/resourceGroups/rg-ledgerline-demo, 00m10s elapsed]
-azurerm_resource_group.main: Still destroying... [id=/subscriptions/cce6d20e-eccf-4310-b61d-...28bd/resourceGroups/rg-ledgerline-demo, 00m20s elapsed]
+azurerm_resource_group.main: Still destroying... [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo, 00m10s elapsed]
+azurerm_resource_group.main: Still destroying... [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo, 00m20s elapsed]
 azurerm_resource_group.main: Destruction complete after 28s
 azurerm_resource_group.main: Creating...
 azurerm_resource_group.main: Still creating... [00m10s elapsed]
