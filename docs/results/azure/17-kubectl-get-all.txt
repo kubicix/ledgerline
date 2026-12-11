@@ -1,0 +1,46 @@
+$ kubectl get nodes,pods,ingress,certificate -A -o wide
+NAME                                  STATUS   ROLES    AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION             CONTAINER-RUNTIME
+node/aks-system-42499237-vmss000000   Ready    <none>   31m   v1.37.2   10.224.0.4    <none>        Ubuntu 24.04.5 LTS   6.8.0-1074-azure (amd64)   containerd://2.3.7-6
+
+NAMESPACE      NAME                                                 READY   STATUS    RESTARTS   AGE    IP             NODE                             NOMINATED NODE   READINESS GATES
+cert-manager   pod/cert-manager-bc8ddc9f6-q56nm                     1/1     Running   0          28m    10.244.0.227   aks-system-42499237-vmss000000   <none>           <none>
+cert-manager   pod/cert-manager-cainjector-557444dc8d-rswkt         1/1     Running   0          28m    10.244.0.191   aks-system-42499237-vmss000000   <none>           <none>
+cert-manager   pod/cert-manager-webhook-bf7f8b575-s2k8t             1/1     Running   0          28m    10.244.0.158   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/accounts-74cd96d7f8-47pcb                        1/1     Running   0          3m9s   10.244.0.76    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/banksim-6ccbd86f87-4dsvz                         1/1     Running   0          3m9s   10.244.0.183   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/gateway-8ddf77458-bvlhb                          1/1     Running   0          3m9s   10.244.0.200   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/kafka-0                                          1/1     Running   0          21m    10.244.0.44    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/keycloak-6898b564f9-nzzbq                        1/1     Running   0          21m    10.244.0.141   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/mailpit-5548d5df96-xrxtm                         1/1     Running   0          21m    10.244.0.108   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/mongo-0                                          1/1     Running   0          21m    10.244.0.7     aks-system-42499237-vmss000000   <none>           <none>
+default        pod/notifications-6ccbd8c8b4-9kwz5                   1/1     Running   0          3m9s   10.244.0.192   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/otel-lgtm-757f6b9cdb-9cbzg                       1/1     Running   0          21m    10.244.0.245   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/payments-f75bfd46b-rdmqc                         1/1     Running   0          3m9s   10.244.0.124   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/postgres-0                                       1/1     Running   0          21m    10.244.0.59    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/rabbitmq-0                                       1/1     Running   0          21m    10.244.0.37    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/reconciliation-69f84d6bcc-dcffg                  1/1     Running   0          3m9s   10.244.0.156   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/redis-fdd47bc7b-rk59l                            1/1     Running   0          21m    10.244.0.71    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/reporting-6885c6bcdc-9mc5v                       1/1     Running   0          3m8s   10.244.0.55    aks-system-42499237-vmss000000   <none>           <none>
+default        pod/risk-84d654cbf-87sfc                             1/1     Running   0          3m8s   10.244.0.231   aks-system-42499237-vmss000000   <none>           <none>
+default        pod/web-6967449fdb-j9hhz                             1/1     Running   0          3m8s   10.244.0.11    aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/azure-cns-g628w                                  2/2     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/azure-ip-masq-agent-gg52v                        1/1     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/cloud-node-manager-g8cqt                         1/1     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/coredns-576f9fcf7c-vdpsw                         1/1     Running   0          30m    10.244.0.151   aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/coredns-576f9fcf7c-vhkz2                         1/1     Running   0          32m    10.244.0.47    aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/coredns-autoscaler-5c56cc6b58-t99l7              1/1     Running   0          32m    10.244.0.166   aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/csi-azuredisk-node-lnlq4                         3/3     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/csi-azurefile-node-l2qbc                         4/4     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/konnectivity-agent-6f696b6d4b-8k8w9              1/1     Running   0          31m    10.244.0.233   aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/konnectivity-agent-6f696b6d4b-zjvr7              1/1     Running   0          32m    10.244.0.31    aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/konnectivity-agent-autoscaler-675566fb49-t78zr   1/1     Running   0          32m    10.244.0.149   aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/kube-proxy-gp95v                                 1/1     Running   0          31m    10.224.0.4     aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/metrics-server-df59745fd-5rkn2                   2/2     Running   0          28m    10.244.0.138   aks-system-42499237-vmss000000   <none>           <none>
+kube-system    pod/metrics-server-df59745fd-fzkg9                   2/2     Running   0          28m    10.244.0.160   aks-system-42499237-vmss000000   <none>           <none>
+traefik        pod/traefik-6cb645c6fb-btkcb                         1/1     Running   0          28m    10.244.0.208   aks-system-42499237-vmss000000   <none>           <none>
+
+NAMESPACE   NAME                                   CLASS     HOSTS                                                       ADDRESS         PORTS     AGE
+default     ingress.networking.k8s.io/ledgerline   traefik   ledgerline-staging-vfrvw.swedencentral.cloudapp.azure.com   20.240.77.213   80, 443   18m
+
+NAMESPACE   NAME                                         READY   SECRET           ISSUER        STATUS                                          AGE
+default     certificate.cert-manager.io/ledgerline-tls   True    ledgerline-tls   letsencrypt   Certificate is up to date and has not expired   12m

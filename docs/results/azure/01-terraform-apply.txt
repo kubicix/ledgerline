@@ -1,0 +1,54 @@
+azurerm_resource_group.main: Destroying... [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo]
+azurerm_resource_group.main: Still destroying... [id=/subscriptions/cce6d20e-eccf-4310-b61d-...28bd/resourceGroups/rg-ledgerline-demo, 00m10s elapsed]
+azurerm_resource_group.main: Still destroying... [id=/subscriptions/cce6d20e-eccf-4310-b61d-...28bd/resourceGroups/rg-ledgerline-demo, 00m20s elapsed]
+azurerm_resource_group.main: Destruction complete after 28s
+azurerm_resource_group.main: Creating...
+azurerm_resource_group.main: Still creating... [00m10s elapsed]
+azurerm_resource_group.main: Still creating... [00m20s elapsed]
+azurerm_resource_group.main: Creation complete after 26s [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo]
+azurerm_container_registry.main: Creating...
+azurerm_kubernetes_cluster.main: Creating...
+azurerm_container_registry.main: Still creating... [00m10s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [00m10s elapsed]
+azurerm_container_registry.main: Still creating... [00m20s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [00m20s elapsed]
+azurerm_container_registry.main: Creation complete after 21s [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo/providers/Microsoft.ContainerRegistry/registries/acrledgerlinevfrvw]
+azurerm_kubernetes_cluster.main: Still creating... [00m30s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [00m40s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [00m50s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m00s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m10s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m20s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m30s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m40s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [01m50s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m00s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m10s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m20s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m30s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m40s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [02m50s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m00s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m10s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m20s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m30s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m40s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [03m50s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [04m00s elapsed]
+azurerm_kubernetes_cluster.main: Still creating... [04m10s elapsed]
+azurerm_kubernetes_cluster.main: Creation complete after 4m16s [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo/providers/Microsoft.ContainerService/managedClusters/aks-ledgerline-demo]
+azurerm_role_assignment.acr_pull: Creating...
+azurerm_role_assignment.acr_pull: Still creating... [00m10s elapsed]
+azurerm_role_assignment.acr_pull: Still creating... [00m20s elapsed]
+azurerm_role_assignment.acr_pull: Still creating... [00m30s elapsed]
+azurerm_role_assignment.acr_pull: Creation complete after 31s [id=/subscriptions/<subscription-id>/resourceGroups/rg-ledgerline-demo/providers/Microsoft.ContainerRegistry/registries/acrledgerlinevfrvw/providers/Microsoft.Authorization/roleAssignments/42215895-d651-5170-aefa-49d5f6a1b283]
+
+Apply complete! Resources: 4 added, 0 changed, 1 destroyed.
+
+Outputs:
+
+acr_login_server = "acrledgerlinevfrvw.azurecr.io"
+acr_name = "acrledgerlinevfrvw"
+cluster_name = "aks-ledgerline-demo"
+node_resource_group = "MC_rg-ledgerline-demo_aks-ledgerline-demo_swedencentral"
+resource_group_name = "rg-ledgerline-demo"

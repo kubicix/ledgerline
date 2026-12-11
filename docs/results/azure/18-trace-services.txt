@@ -1,0 +1,2 @@
+# trace b836e8713ce68e1491eec798f0192333 (the browser transfer), spans per service from the Tempo API
+{"web": 6, "gateway": 10, "payments": 47, "risk": 13, "accounts": 19, "notifications": 6}
